@@ -2,17 +2,19 @@ import collections.abc
 import copy
 import ssl
 import sys
-from typing import TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import botocore.client
-from aiohttp import SocketFactoryType
-from aiohttp.abc import AbstractResolver
 from botocore.exceptions import ParamValidationError
 
 from ._constants import DEFAULT_KEEPALIVE_TIMEOUT
 from .endpoint import DEFAULT_HTTP_SESSION_CLS
 from .httpsession import AIOHTTPSession
 from .httpxsession import HttpxSession, is_httpx_session_cls
+
+if TYPE_CHECKING:
+    from aiohttp import SocketFactoryType
+    from aiohttp.abc import AbstractResolver
 
 if sys.version_info >= (3, 11):
     from typing import NotRequired
@@ -32,8 +34,8 @@ class _ConnectorArgs(TypedDict):
     pool_timeout: NotRequired[float | None]
     force_close: NotRequired[bool]
     ssl_context: NotRequired[ssl.SSLContext]
-    resolver: NotRequired[AbstractResolver]
-    socket_factory: NotRequired[SocketFactoryType | None]
+    resolver: NotRequired['AbstractResolver']
+    socket_factory: NotRequired['SocketFactoryType | None']
 
 
 _HttpSessionType = AIOHTTPSession | HttpxSession
@@ -133,7 +135,9 @@ class AioConfig(botocore.client.Config):
                     raise ParamValidationError(
                         report=f'Httpx backend does not support {k}.'
                     )
-                if not isinstance(v, AbstractResolver):
+                from ._aiohttp import aiohttp
+
+                if not isinstance(v, aiohttp.abc.AbstractResolver):
                     raise ParamValidationError(
                         report=f'{k} must be an instance of a AbstractResolver'
                     )

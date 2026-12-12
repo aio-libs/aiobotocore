@@ -1,8 +1,6 @@
 import asyncio
 import contextlib
 
-import aiohttp
-import aiohttp.client_exceptions
 import botocore.response
 from botocore.response import (
     ReadTimeoutError,
@@ -139,6 +137,8 @@ class AioStreamingBody(AioStreamingBodyBase):
 
         If the amt argument is omitted, read all data.
         """
+        from aiohttp import ClientConnectionError
+
         try:
             chunk = await self._raw_stream.content.read(
                 amt if amt is not None else -1
@@ -147,7 +147,7 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
             )
-        except aiohttp.client_exceptions.ClientConnectionError as e:
+        except ClientConnectionError as e:
             raise ResponseStreamingError(error=e)
 
         self._amount_read += len(chunk)
@@ -159,6 +159,8 @@ class AioStreamingBody(AioStreamingBodyBase):
         """Read bytes into a pre-allocated, writable bytes-like object b,
         and return the number of bytes read.
         """
+        from aiohttp import ClientConnectionError
+
         try:
             chunk = await self._raw_stream.content.read(len(b))
             amount_read = len(chunk)
@@ -167,7 +169,7 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
             )
-        except aiohttp.client_exceptions.ClientConnectionError as e:
+        except ClientConnectionError as e:
             raise ResponseStreamingError(error=e)
 
         self._amount_read += amount_read

@@ -41,6 +41,9 @@ Install
 
     $ pip install aiobotocore
 
+If you use another ``http_session_cls``, you can omit ``aiohttp`` with
+``pip install --no-deps aiobotocore`` and install the other dependencies yourself.
+
 
 Basic Example
 -------------

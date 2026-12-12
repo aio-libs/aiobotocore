@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import aiohttp
 import anyio.to_thread
 import botocore
@@ -10,6 +13,45 @@ from aiobotocore.httpsession import AIOHTTPSession
 from aiobotocore.httpxsession import HttpxSession
 from aiobotocore.session import AioSession
 from tests.mock_server import AIOServer
+
+
+@pytest.mark.skipif(httpx is None, reason='httpx backend not installed')
+def test_httpx_client_without_aiohttp(monkeypatch):
+    monkeypatch.setenv('AWS_ACCESS_KEY_ID', 'test')
+    monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'test')
+    subprocess.run(
+        [
+            sys.executable,
+            '-I',
+            '-c',
+            """
+import asyncio
+import sys
+
+sys.modules['aiohttp'] = None
+
+import aiobotocore
+from aiobotocore.config import AioConfig
+from aiobotocore.httpxsession import HttpxSession
+from aiobotocore.session import AioSession
+
+async def main():
+    session = AioSession()
+    config = AioConfig(http_session_cls=HttpxSession)
+    async with session.create_client('s3', config=config) as client:
+        assert isinstance(client._endpoint.http_session, HttpxSession)
+
+    try:
+        async with session.create_client('s3'):
+            raise AssertionError('expected missing aiohttp')
+    except ImportError as e:
+        assert 'AIOHTTPSession requires aiohttp' in str(e)
+
+asyncio.run(main())
+""",
+        ],
+        check=True,
+    )
 
 
 async def test_cannot_create_client_sessions_outside_context():
