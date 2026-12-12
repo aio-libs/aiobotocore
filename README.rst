@@ -39,10 +39,11 @@ Install
 -------
 ::
 
-    $ pip install aiobotocore
+    $ pip install 'aiobotocore[aiohttp]'
 
-If you use another ``http_session_cls``, you can omit ``aiohttp`` with
-``pip install --no-deps aiobotocore`` and install the other dependencies yourself.
+For ``HttpxSession`` instead of the default ``AIOHTTPSession``, install
+``aiobotocore[httpx2]`` and pass ``AioConfig(http_session_cls=HttpxSession)``
+to ``create_client`` as ``config``.
 
 
 Basic Example

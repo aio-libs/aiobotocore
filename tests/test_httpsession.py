@@ -45,7 +45,7 @@ async def main():
         async with session.create_client('s3'):
             raise AssertionError('expected missing aiohttp')
     except ImportError as e:
-        assert 'AIOHTTPSession requires aiohttp' in str(e)
+        assert 'aiobotocore[aiohttp]' in str(e)
 
 asyncio.run(main())
 """,

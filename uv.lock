@@ -11,7 +11,6 @@ resolution-markers = [
 name = "aiobotocore"
 source = { editable = "." }
 dependencies = [
-    { name = "aiohttp" },
     { name = "aioitertools" },
     { name = "botocore" },
     { name = "jmespath" },
@@ -22,6 +21,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+aiohttp = [
+    { name = "aiohttp" },
+]
 httpx = [
     { name = "anyio" },
     { name = "httpx" },
@@ -42,6 +44,7 @@ botocore-dev = [
     { name = "pytest-xdist" },
 ]
 dev = [
+    { name = "aiohttp" },
     { name = "anyio" },
     { name = "coverage" },
     { name = "dill" },
@@ -65,6 +68,7 @@ docs = [
     { name = "sphinx", version = "9.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 evals = [
+    { name = "aiohttp" },
     { name = "anthropic" },
     { name = "anyio" },
     { name = "certifi" },
@@ -85,6 +89,7 @@ evals = [
     { name = "trustme" },
 ]
 test = [
+    { name = "aiohttp" },
     { name = "anyio" },
     { name = "coverage" },
     { name = "dill" },
@@ -104,7 +109,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiohttp", specifier = ">=3.14.0,<4.0.0" },
+    { name = "aiohttp", marker = "extra == 'aiohttp'", specifier = ">=3.14.0,<4.0.0" },
     { name = "aioitertools", specifier = ">=0.5.1,<1.0.0" },
     { name = "anyio", marker = "extra == 'httpx'", specifier = ">=4.11.0,<5" },
     { name = "anyio", marker = "extra == 'httpx2'", specifier = ">=4.11.0,<5" },
@@ -117,7 +122,7 @@ requires-dist = [
     { name = "typing-extensions", marker = "python_full_version < '3.11'", specifier = ">=4.14.0,<5.0.0" },
     { name = "wrapt", specifier = ">=1.10.10,<3.0.0" },
 ]
-provides-extras = ["httpx", "httpx2"]
+provides-extras = ["aiohttp", "httpx", "httpx2"]
 
 [package.metadata.requires-dev]
 awscrt = [{ name = "botocore", extras = ["crt"] }]
@@ -128,6 +133,7 @@ botocore-dev = [
     { name = "pytest-xdist", specifier = "==3.5.0" },
 ]
 dev = [
+    { name = "aiohttp", specifier = ">=3.14.0,<4.0.0" },
     { name = "anyio", specifier = ">=4.11.0,<5" },
     { name = "coverage", specifier = ">=7.10,<8" },
     { name = "dill", specifier = ">=0.3.3,<0.5" },
@@ -147,6 +153,7 @@ dev = [
 ]
 docs = [{ name = "sphinx", specifier = ">=8,<10" }]
 evals = [
+    { name = "aiohttp", specifier = ">=3.14.0,<4.0.0" },
     { name = "anthropic", specifier = ">=0.40.0" },
     { name = "anyio", specifier = ">=4.11.0,<5" },
     { name = "certifi", specifier = ">=2026.4.22" },
@@ -167,6 +174,7 @@ evals = [
     { name = "trustme", specifier = ">=1.2.1,<2" },
 ]
 test = [
+    { name = "aiohttp", specifier = ">=3.14.0,<4.0.0" },
     { name = "anyio", specifier = ">=4.11.0,<5" },
     { name = "coverage", specifier = ">=7.10,<8" },
     { name = "dill", specifier = ">=0.3.3,<0.5" },

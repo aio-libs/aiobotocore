@@ -6,7 +6,7 @@ except ModuleNotFoundError as e:
     if e.name != 'aiohttp':
         raise
     raise ImportError(
-        'Using AIOHTTPSession requires aiohttp to be installed'
+        "Using AIOHTTPSession requires aiohttp. Install 'aiobotocore[aiohttp]'."
     ) from e
 
 
