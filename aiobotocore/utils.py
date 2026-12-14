@@ -4,6 +4,7 @@ import inspect
 import json
 import logging
 from collections import OrderedDict
+from functools import cached_property
 
 import botocore.awsrequest
 from botocore.exceptions import (
@@ -126,7 +127,12 @@ class AioIMDSFetcher(IMDSFetcher):
         self._imds_v1_disabled = config.get('ec2_metadata_v1_disabled')
         self._user_agent = user_agent
 
-        self._session = session or self._ref_counted_session_cls(
+        if session is not None:
+            self._session = session
+
+    @cached_property
+    def _session(self):
+        return self._ref_counted_session_cls(
             timeout=self._timeout,
             proxies=get_environ_proxies(self._base_url),
         )
@@ -771,12 +777,13 @@ class AioContainerMetadataFetcher(ContainerMetadataFetcher):
     _ref_counted_session_cls = _RefCountedSession
 
     def __init__(self, session=None, sleep=asyncio.sleep):  # noqa: E501, lgtm [py/missing-call-to-init]
-        if session is None:
-            session = self._ref_counted_session_cls(
-                timeout=self.TIMEOUT_SECONDS
-            )
-        self._session = session
+        if session is not None:
+            self._session = session
         self._sleep = sleep
+
+    @cached_property
+    def _session(self):
+        return self._ref_counted_session_cls(timeout=self.TIMEOUT_SECONDS)
 
     async def retrieve_full_uri(self, full_url, headers=None):
         self._validate_allowed_url(full_url)

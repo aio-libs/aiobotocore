@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import aiohttp
 import anyio.to_thread
 import botocore
@@ -10,6 +13,113 @@ from aiobotocore.httpsession import AIOHTTPSession
 from aiobotocore.httpxsession import HttpxSession
 from aiobotocore.session import AioSession
 from tests.mock_server import AIOServer
+
+
+@pytest.mark.skipif(httpx is None, reason='httpx backend not installed')
+def test_httpx_client_without_aiohttp(monkeypatch):
+    monkeypatch.setenv('AWS_ACCESS_KEY_ID', 'test')
+    monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'test')
+    subprocess.run(
+        [
+            sys.executable,
+            '-I',
+            '-c',
+            """
+import asyncio
+import sys
+
+sys.modules['aiohttp'] = None
+
+import aiobotocore
+from aiobotocore.config import AioConfig
+from aiobotocore.httpxsession import HttpxSession
+from aiobotocore.session import AioSession
+
+async def main():
+    session = AioSession()
+    config = AioConfig(http_session_cls=HttpxSession)
+    async with session.create_client('s3', config=config) as client:
+        assert isinstance(client._endpoint.http_session, HttpxSession)
+
+    try:
+        async with session.create_client('s3'):
+            raise AssertionError('expected missing aiohttp')
+    except ImportError as e:
+        assert 'aiobotocore[aiohttp]' in str(e)
+
+asyncio.run(main())
+""",
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.skipif(httpx is None, reason='httpx backend not installed')
+def test_httpx_role_credentials_without_aiohttp(monkeypatch):
+    monkeypatch.delenv('AWS_ACCESS_KEY_ID', raising=False)
+    monkeypatch.delenv('AWS_SECRET_ACCESS_KEY', raising=False)
+    monkeypatch.setenv('AWS_CONFIG_FILE', '/nonexistent')
+    monkeypatch.setenv('AWS_SHARED_CREDENTIALS_FILE', '/nonexistent')
+    subprocess.run(
+        [
+            sys.executable,
+            '-I',
+            '-c',
+            """
+import asyncio
+import json
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+sys.modules['aiohttp'] = None
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps(
+            {
+                'AccessKeyId': 'AK',
+                'SecretAccessKey': 'SK',
+                'Token': 'T',
+                'Expiration': '2099-01-01T00:00:00Z',
+            }
+        ).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+server = HTTPServer(('127.0.0.1', 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+os.environ['AWS_CONTAINER_CREDENTIALS_FULL_URI'] = (
+    f'http://127.0.0.1:{server.server_port}/creds'
+)
+
+from aiobotocore.config import AioConfig
+from aiobotocore.httpxsession import HttpxSession
+from aiobotocore.session import AioSession
+
+async def main():
+    session = AioSession()
+    session.set_default_client_config(
+        AioConfig(http_session_cls=HttpxSession, region_name='us-east-1')
+    )
+    async with session.create_client('s3'):
+        credentials = await session.get_credentials()
+        frozen = await credentials.get_frozen_credentials()
+        assert frozen.access_key == 'AK'
+
+asyncio.run(main())
+""",
+        ],
+        check=True,
+    )
 
 
 async def test_cannot_create_client_sessions_outside_context():

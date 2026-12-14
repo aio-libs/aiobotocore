@@ -39,7 +39,13 @@ Install
 -------
 ::
 
-    $ pip install aiobotocore
+    $ pip install 'aiobotocore[aiohttp]'
+
+For ``HttpxSession`` instead of the default ``AIOHTTPSession``, install
+``aiobotocore[httpx2]`` and pass ``AioConfig(http_session_cls=HttpxSession)``
+to ``create_client`` as ``config``. To also fetch role credentials (EC2, ECS)
+without ``aiohttp``, set it on the session instead with
+``session.set_default_client_config(AioConfig(http_session_cls=HttpxSession))``.
 
 
 Basic Example

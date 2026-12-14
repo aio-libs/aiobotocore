@@ -30,7 +30,6 @@ classifiers = [
 dynamic = ["version", "readme"]
 
 dependencies = [
-    "aiohttp >= 3.14.0, < 4.0.0",
     "aioitertools >= 0.5.1, < 1.0.0",
     "botocore >= 1.43.115, < 1.43.119",
     "python-dateutil >= 2.1, < 3.0.0",
@@ -41,6 +40,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+aiohttp = [
+    "aiohttp >= 3.14.0, < 4.0.0",
+]
 # Recommended httpx backend: httpx2 is Pydantic's maintained fork of httpx.
 httpx2 = [
     "anyio >= 4.11.0, < 5",
@@ -82,6 +84,7 @@ botocore-dev = [
 # packager) can set up against an unpacked sdist without repo-only tooling.
 test = [
     { include-group = "botocore-dev" },
+    "aiohttp >= 3.14.0, < 4.0.0",
     "anyio >= 4.11.0, < 5",
     "dill >= 0.3.3, < 0.5", # Used in test_patches.py
     "docker >= 7.1, < 8",
