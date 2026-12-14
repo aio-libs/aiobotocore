@@ -10,6 +10,12 @@ from botocore.response import (
 from aiobotocore import parsers
 from aiobotocore._httpx import httpx
 
+try:
+    from aiohttp import ClientConnectionError as _AIOHTTP_STREAM_ERRORS
+except ImportError:
+    # Never matches, so a custom backend works without aiohttp installed.
+    _AIOHTTP_STREAM_ERRORS = ()
+
 if httpx is not None:
     _HTTPX_READ_TIMEOUTS: tuple[type[BaseException], ...] = (
         httpx.ReadTimeout,
@@ -137,8 +143,6 @@ class AioStreamingBody(AioStreamingBodyBase):
 
         If the amt argument is omitted, read all data.
         """
-        from aiohttp import ClientConnectionError
-
         try:
             chunk = await self._raw_stream.content.read(
                 amt if amt is not None else -1
@@ -147,7 +151,7 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
             )
-        except ClientConnectionError as e:
+        except _AIOHTTP_STREAM_ERRORS as e:
             raise ResponseStreamingError(error=e)
 
         self._amount_read += len(chunk)
@@ -159,8 +163,6 @@ class AioStreamingBody(AioStreamingBodyBase):
         """Read bytes into a pre-allocated, writable bytes-like object b,
         and return the number of bytes read.
         """
-        from aiohttp import ClientConnectionError
-
         try:
             chunk = await self._raw_stream.content.read(len(b))
             amount_read = len(chunk)
@@ -169,7 +171,7 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
             )
-        except ClientConnectionError as e:
+        except _AIOHTTP_STREAM_ERRORS as e:
             raise ResponseStreamingError(error=e)
 
         self._amount_read += amount_read
