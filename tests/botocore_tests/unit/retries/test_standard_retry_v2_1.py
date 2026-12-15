@@ -552,7 +552,16 @@ class TestNewRetriesEnvironmentVariable(BaseEnvVar):
         self.assertFalse(configprovider._resolve_new_retries())
 
 
-def test_seeder_adds_max_to_empty_context():
+def test_seeder_adds_max_to_existing_context():
     request = AWSRequest()
+    request.context['retries'] = {'invocation-id': 'abc-123'}
     aio_standard.MaxAttemptsSeeder(3).seed_max_attempts(request)
-    assert request.context['retries'] == {'max': 3}
+    assert request.context['retries'] == {'invocation-id': 'abc-123', 'max': 3}
+
+
+def test_seeder_skips_request_without_retries_context():
+    # The endpoint creates the context before ``request-created``; a
+    # request without one did not come from the endpoint.
+    request = AWSRequest()
+    standard.MaxAttemptsSeeder(3).seed_max_attempts(request)
+    assert 'retries' not in request.context

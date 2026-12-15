@@ -1160,8 +1160,7 @@ def test_protocol_parsers():
         (
             generate_presigned_post,
             {
-                'a3a834a08be2cf76c20ea137ba6b28e7a12f58ed',
-                'd93240c58dcda7b63cf2b7144ee0fea110f0e762',
+                '43673d13dae2750d561f1a8f2357c0f40d5d5a7d',
             },
         ),
         (
@@ -1546,7 +1545,7 @@ def test_protocol_parsers():
         (
             standard.MaxAttemptsSeeder,
             {
-                '5ae1adc1ed7883f6c27998a117f8904c58e4551a',
+                '343508f2d7b8249ebb7df51fed1aba13299673ff',
             },
         ),
         (
