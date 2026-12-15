@@ -7,11 +7,13 @@ from botocore.retryhandler import (
     MultiChecker,
     RetryHandler,
     ServiceErrorCodeChecker,
+    ServiceErrorCodeOnlyChecker,
     _extract_retryable_exception,
     crc32,
     create_retry_action_from_config,
     logger,
 )
+from botocore.utils import INVALID_CREDENTIAL_ERROR_CODES
 
 from ._helpers import resolve_awaitable
 
@@ -71,6 +73,10 @@ def _create_single_checker(config):
 
 def _create_single_response_checker(response):
     if 'service_error_code' in response:
+        if 'http_status_code' not in response:
+            return ServiceErrorCodeOnlyChecker(
+                error_code=response['service_error_code']
+            )
         checker = ServiceErrorCodeChecker(
             status_code=response['http_status_code'],
             error_code=response['service_error_code'],
@@ -87,6 +93,29 @@ def _create_single_response_checker(response):
     return checker
 
 
+def _exclude_credential_rule(checker, error_code):
+    # Exclude the matching credential retry rule while preserving other
+    # retry behavior. Rebuild shared wrappers to avoid affecting other requests.
+    # Leave custom checker subclasses unchanged.
+    if type(checker) is ServiceErrorCodeOnlyChecker:
+        if checker._error_code == error_code:
+            return AioMultiChecker([])
+    elif type(checker) is AioMultiChecker:
+        return AioMultiChecker(
+            [
+                _exclude_credential_rule(child, error_code)
+                for child in checker._checkers
+            ]
+        )
+    elif type(checker) is AioMaxAttemptsDecorator:
+        return AioMaxAttemptsDecorator(
+            _exclude_credential_rule(checker._checker, error_code),
+            checker._max_attempts,
+            checker._retryable_exceptions,
+        )
+    return checker
+
+
 class AioRetryHandler(RetryHandler):
     async def _call(self, attempts, response, caught_exception, **kwargs):
         """Handler for a retry.
@@ -95,16 +124,29 @@ class AioRetryHandler(RetryHandler):
         this will process retries appropriately.
 
         """
+        checker = self._checker
+        operation_model = kwargs.get('operation')
+        if response is not None and operation_model is not None:
+            error_code = (response[1] or {}).get('Error', {}).get('Code')
+            if (
+                error_code in INVALID_CREDENTIAL_ERROR_CODES
+                and operation_model.shape_for_error_code(error_code)
+                is not None
+            ):
+                # A modeled error may refer to a token in the request rather
+                # than signing credentials, so skip the credential retry rule.
+                checker = _exclude_credential_rule(checker, error_code)
+
         checker_kwargs = {
             'attempt_number': attempts,
             'response': response,
             'caught_exception': caught_exception,
         }
-        if isinstance(self._checker, MaxAttemptsDecorator):
+        if isinstance(checker, MaxAttemptsDecorator):
             retries_context = kwargs['request_dict']['context'].get('retries')
             checker_kwargs.update({'retries_context': retries_context})
 
-        if await resolve_awaitable(self._checker(**checker_kwargs)):
+        if await resolve_awaitable(checker(**checker_kwargs)):
             result = self._action(attempts=attempts)
             logger.debug("Retry needed, action of: %s", result)
             return result

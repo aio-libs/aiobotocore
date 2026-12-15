@@ -36,6 +36,7 @@ from botocore.credentials import (
     LoginCredentialFetcher,
     LoginError,
     LoginInsufficientPermissions,
+    LoginInvalidCachedTokenError,
     LoginProvider,
     LoginRefreshRequired,
     LoginTokenLoader,
@@ -56,8 +57,12 @@ from botocore.credentials import (
     UnauthorizedSSOTokenError,
     UnknownCredentialError,
     _build_add_dpop_header_handler,
+    _DeferredResilientRefreshableCredentials,
+    _ExpiredLegacySSOTokenError,
     _local_now,
     _parse_if_needed,
+    _require_expiration,
+    _ResilientRefreshableCredentials,
     _serialize_if_needed,
     parse,
     resolve_imds_endpoint_mode,
@@ -78,6 +83,11 @@ from aiobotocore.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Keep the original function so patched or overridden versions are detected.
+_DEFAULT_IMDS_RETRIEVE = (
+    AioInstanceMetadataFetcher.retrieve_iam_role_credentials
+)
 
 
 def create_credential_resolver(
@@ -525,6 +535,148 @@ class AnyioDeferredRefreshableCredentials(
     pass
 
 
+class _AioResilientRefreshableCredentials(
+    _ResilientRefreshableCredentials, AioRefreshableCredentials
+):
+    async def _refresh(self):
+        # Avoid acquiring the refresh lock when credentials are still usable.
+        if not self.refresh_needed():
+            return
+
+        # A recent refresh failed, so continue using cached credentials
+        # until another refresh attempt is allowed.
+        if self._in_refresh_backoff():
+            logger.debug(
+                "Credential refresh is in backoff following a failed attempt. "
+                "Using cached credentials. The next refresh attempt is allowed "
+                "at %s.",
+                self._refresh_blocked_until,
+            )
+            return
+
+        # Don't block if another task is already refreshing credentials.
+        if not self._refresh_lock.locked():
+            async with self._refresh_lock:
+                if not self.refresh_needed():
+                    return
+                await self._protected_refresh()
+                return
+        elif self.refresh_needed(self._mandatory_refresh_timeout):
+            # Inside the mandatory window, wait for the in-progress refresh
+            # attempt before deciding whether another refresh is needed.
+            async with self._refresh_lock:
+                if not self.refresh_needed(self._mandatory_refresh_timeout):
+                    return
+                await self._protected_refresh()
+
+    async def _protected_refresh(self):
+        # Precondition: the refresh lock is held by the current task.
+        cached_error = self._get_cached_nonrecoverable_error()
+        if cached_error is not None:
+            raise cached_error
+        if self._in_refresh_backoff():
+            # Another caller entered refresh backoff while we were waiting
+            # for the lock. Skip the refresh attempt.
+            return
+        if (
+            self._frozen_credentials is not None
+            and self._bypass_provider_cache is not None
+        ):
+            # Make sure the refresh fetches new credentials instead of
+            # getting the current ones back from the provider's cache.
+            self._bypass_provider_cache(self._access_key)
+        try:
+            credential_data = await resolve_awaitable(self._refresh_using())
+        except Exception as e:
+            self._handle_refresh_exception(e)
+            return
+        validation_error = self._validate_credential_data(credential_data)
+        if validation_error is not None:
+            self._handle_invalid_refresh_response(validation_error)
+            return
+        if (
+            self._invalidated_access_key is not None
+            and credential_data['access_key'] == self._invalidated_access_key
+        ):
+            # The source returned the credentials the service rejected.
+            self._handle_invalid_refresh_response(
+                "Credential source returned the rejected credentials"
+            )
+            return
+        self._invalidated_access_key = None
+        try:
+            self._set_from_validated_data(credential_data)
+            self._publish_refresh()
+        finally:
+            self._staged_expiry_time = None
+        self._clear_refresh_failure_state()
+
+    def _invalidate(self, access_key):
+        if access_key is None:
+            return
+        # This runs without awaiting, so it can't interleave with a refresh
+        # task; a held lock means a refresh is suspended mid-fetch.
+        if self._refresh_lock.locked():
+            # If the lock is held, a refresh or another invalidation may be in
+            # progress. Don't block, but record the rejected key so an in-flight
+            # refresh can detect if it returns the same credentials. A rejection
+            # recorded after that refresh has checked the key doesn't affect it.
+            # The next rejected request invalidates the new credentials.
+            if self._access_key == access_key:
+                self._invalidated_access_key = access_key
+                self._invalidate_cached_provider_credentials(access_key)
+            return
+        if self._access_key != access_key:
+            return
+        now = self._time_fetcher()
+        self._expiry_time = now
+        self._invalidated_access_key = access_key
+        self._cap_refresh_backoff(now)
+        self._invalidate_cached_provider_credentials(access_key)
+
+
+class _AioDeferredResilientRefreshableCredentials(
+    _DeferredResilientRefreshableCredentials,
+    _AioResilientRefreshableCredentials,
+):
+    def __init__(
+        self,
+        refresh_using,
+        method,
+        time_fetcher=_local_now,
+        invalidate_provider_cache=None,
+        bypass_provider_cache=None,
+    ):
+        self._refresh_using = refresh_using
+        self._access_key = None
+        self._secret_key = None
+        self._token = None
+        self._account_id = None
+        self._expiry_time = None
+        self._staged_expiry_time = None
+        self._time_fetcher = time_fetcher
+        self._refresh_lock = self._create_lock()
+        self.method = method
+        self._frozen_credentials = None
+        self._advisory_refresh_timeout = None
+        self._init_refresh_failure_state(
+            invalidate_provider_cache, bypass_provider_cache
+        )
+
+
+class _AnyioResilientRefreshableCredentials(
+    _AioResilientRefreshableCredentials, AnyioRefreshableCredentials
+):
+    pass
+
+
+class _AnyioDeferredResilientRefreshableCredentials(
+    _AioDeferredResilientRefreshableCredentials,
+    _AnyioResilientRefreshableCredentials,
+):
+    pass
+
+
 class AioCachedCredentialFetcher(CachedCredentialFetcher):
     async def _get_credentials(self):
         raise NotImplementedError('_get_credentials()')
@@ -542,6 +694,7 @@ class AioCachedCredentialFetcher(CachedCredentialFetcher):
         if response is None:
             response = await self._get_credentials()
             self._write_to_cache(response)
+            self._bypassed_access_key = None
         else:
             logger.debug("Credentials for role retrieved from cache.")
 
@@ -603,6 +756,7 @@ class AioAssumeRoleWithWebIdentityCredentialFetcher(
         expiry_window_seconds=None,
     ):
         self._web_identity_token_loader = web_identity_token_loader
+        self._web_identity_token = None
 
         super().__init__(
             client_creator,
@@ -611,6 +765,20 @@ class AioAssumeRoleWithWebIdentityCredentialFetcher(
             cache=cache,
             expiry_window_seconds=expiry_window_seconds,
         )
+
+    async def fetch_credentials(self):
+        # Load the token once per fetch and compute the cache key from it,
+        # so the key and the AssumeRoleWithWebIdentity call always use the
+        # same token even when the token file rotates between fetches.
+        self._web_identity_token = self._web_identity_token_loader()
+        self._cache_key = self._create_cache_key()
+        return await super().fetch_credentials()
+
+    def _cache_key_args(self):
+        args = dict(self._assume_kwargs)
+        if self._web_identity_token is not None:
+            args['WebIdentityToken'] = self._web_identity_token
+        return args
 
     async def _get_credentials(self):
         """Get credentials by calling assume role."""
@@ -627,8 +795,7 @@ class AioAssumeRoleWithWebIdentityCredentialFetcher(
     def _assume_role_kwargs(self):
         """Get the arguments for assume role based on current configuration."""
         assume_role_kwargs = deepcopy(self._assume_kwargs)
-        identity_token = self._web_identity_token_loader()
-        assume_role_kwargs['WebIdentityToken'] = identity_token
+        assume_role_kwargs['WebIdentityToken'] = self._web_identity_token
 
         return assume_role_kwargs
 
@@ -764,13 +931,17 @@ class AnyioProcessProvider(AioProcessProvider):
 
 
 class AioInstanceMetadataProvider(InstanceMetadataProvider):
-    _refreshable_credentials_cls = AioRefreshableCredentials
+    _refreshable_credentials_cls = _AioResilientRefreshableCredentials
 
     async def load(self):
-        fetcher = self._role_fetcher
-        metadata = await fetcher.retrieve_iam_role_credentials()
+        retrieve_credentials = self._get_credential_retriever()
+        # We do the first request, to see if we get useful data back.
+        # If not, we'll pass & move on to whatever's next in the credential
+        # chain.
+        metadata = await retrieve_credentials()
         if not metadata:
             return None
+        _require_expiration(metadata['expiry_time'], self.METHOD, 'Expiration')
         register_feature_id('CREDENTIALS_IMDS')
         logger.info(
             'Found credentials from IAM Role: %s', metadata['role_name']
@@ -779,13 +950,38 @@ class AioInstanceMetadataProvider(InstanceMetadataProvider):
         creds = self._refreshable_credentials_cls.create_from_metadata(
             metadata,
             method=self.METHOD,
-            refresh_using=fetcher.retrieve_iam_role_credentials,
+            refresh_using=self._get_refresh_callback(retrieve_credentials),
         )
         return creds
 
+    def _get_refresh_callback(self, retrieve_credentials):
+        if not self._uses_default_retrieve():
+            return retrieve_credentials
+
+        async def refresh():
+            # Raise why IMDS credentials were unavailable, so the failed-refresh
+            # warning shows it.
+            credentials = await retrieve_credentials()
+            reason = getattr(credentials, 'reason', None)
+            if not credentials and reason:
+                raise CredentialRetrievalError(
+                    provider=self.METHOD, error_msg=reason
+                )
+            return credentials
+
+        return refresh
+
+    def _uses_default_retrieve(self):
+        # False if retrieve_iam_role_credentials is overridden or patched,
+        # so that behavior is respected.
+        retrieve = getattr(
+            self._role_fetcher, 'retrieve_iam_role_credentials', None
+        )
+        return getattr(retrieve, '__func__', None) is _DEFAULT_IMDS_RETRIEVE
+
 
 class AnyioInstanceMetadataProvider(AioInstanceMetadataProvider):
-    _refreshable_credentials_cls = AnyioRefreshableCredentials
+    _refreshable_credentials_cls = _AnyioResilientRefreshableCredentials
 
 
 class AioEnvProvider(EnvProvider):
@@ -933,7 +1129,7 @@ class AioBotoProvider(BotoProvider):
 
 
 class AioAssumeRoleProvider(AssumeRoleProvider):
-    _deferred_credentials_cls = AioDeferredRefreshableCredentials
+    _deferred_credentials_cls = _AioDeferredResilientRefreshableCredentials
 
     async def load(self):
         # Reset visited profiles on each load() call to avoid false positives
@@ -991,6 +1187,8 @@ class AioAssumeRoleProvider(AssumeRoleProvider):
             method=self.METHOD,
             refresh_using=refresher,
             time_fetcher=_local_now,
+            invalidate_provider_cache=fetcher._invalidate,
+            bypass_provider_cache=fetcher._bypass_cache,
         )
 
     async def _resolve_source_credentials(self, role_config, profile_name):
@@ -1073,11 +1271,11 @@ class AioAssumeRoleProvider(AssumeRoleProvider):
 
 
 class AnyioAssumeRoleProvider(AioAssumeRoleProvider):
-    _deferred_credentials_cls = AnyioDeferredRefreshableCredentials
+    _deferred_credentials_cls = _AnyioDeferredResilientRefreshableCredentials
 
 
 class AioAssumeRoleWithWebIdentityProvider(AssumeRoleWithWebIdentityProvider):
-    _deferred_credentials_cls = AioDeferredRefreshableCredentials
+    _deferred_credentials_cls = _AioDeferredResilientRefreshableCredentials
 
     async def load(self):
         return await self._assume_role_with_web_identity()
@@ -1120,13 +1318,16 @@ class AioAssumeRoleWithWebIdentityProvider(AssumeRoleWithWebIdentityProvider):
         return self._deferred_credentials_cls(
             method=self.METHOD,
             refresh_using=fetcher.fetch_credentials,
+            time_fetcher=_local_now,
+            invalidate_provider_cache=fetcher._invalidate,
+            bypass_provider_cache=fetcher._bypass_cache,
         )
 
 
 class AnyioAssumeRoleWithWebIdentityProvider(
     AioAssumeRoleWithWebIdentityProvider
 ):
-    _deferred_credentials_cls = AnyioDeferredRefreshableCredentials
+    _deferred_credentials_cls = _AnyioDeferredResilientRefreshableCredentials
 
 
 class AioCanonicalNameCredentialSourcer(CanonicalNameCredentialSourcer):
@@ -1185,7 +1386,7 @@ class AioCanonicalNameCredentialSourcer(CanonicalNameCredentialSourcer):
 
 class AioContainerProvider(ContainerProvider):
     _fetcher_cls = AioContainerMetadataFetcher
-    _refreshable_credentials_cls = AioRefreshableCredentials
+    _refreshable_credentials_cls = _AioResilientRefreshableCredentials
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1238,7 +1439,9 @@ class AioContainerProvider(ContainerProvider):
                 'access_key': response['AccessKeyId'],
                 'secret_key': response['SecretAccessKey'],
                 'token': response['Token'],
-                'expiry_time': response['Expiration'],
+                'expiry_time': _require_expiration(
+                    response.get('Expiration'), self.METHOD, 'Expiration'
+                ),
                 'account_id': response.get('AccountId'),
             }
 
@@ -1250,7 +1453,7 @@ class AnyioContainerProvider(AioContainerProvider):
     on trio."""
 
     _fetcher_cls = AnyioContainerMetadataFetcher
-    _refreshable_credentials_cls = AnyioRefreshableCredentials
+    _refreshable_credentials_cls = _AnyioResilientRefreshableCredentials
 
 
 class AioCredentialResolver(CredentialResolver):
@@ -1298,7 +1501,11 @@ class AioSSOCredentialFetcher(
                 expiration = dateutil.parser.parse(token_dict['expiresAt'])
                 remaining = total_seconds(expiration - self._time_fetcher())
                 if remaining <= 0:
-                    raise UnauthorizedSSOTokenError()
+                    logger.info(
+                        "Unable to refresh SSO token: token expired and refresh "
+                        "requires an sso_session configuration"
+                    )
+                    raise _ExpiredLegacySSOTokenError()
 
             kwargs = {
                 'roleName': self._role_name,
@@ -1319,7 +1526,11 @@ class AioSSOCredentialFetcher(
                     'SecretAccessKey': credentials['secretAccessKey'],
                     'SessionToken': credentials['sessionToken'],
                     'Expiration': self._parse_timestamp(
-                        credentials['expiration']
+                        _require_expiration(
+                            credentials.get('expiration'),
+                            SSOProvider.METHOD,
+                            'expiration',
+                        )
                     ),
                     'AccountId': self._account_id,
                 },
@@ -1328,7 +1539,7 @@ class AioSSOCredentialFetcher(
 
 
 class AioSSOProvider(SSOProvider):
-    _deferred_credentials_cls = AioDeferredRefreshableCredentials
+    _deferred_credentials_cls = _AioDeferredResilientRefreshableCredentials
 
     async def load(self):
         sso_config = self._load_sso_config()
@@ -1364,11 +1575,14 @@ class AioSSOProvider(SSOProvider):
         return self._deferred_credentials_cls(
             method=self.METHOD,
             refresh_using=sso_fetcher.fetch_credentials,
+            time_fetcher=_local_now,
+            invalidate_provider_cache=sso_fetcher._invalidate,
+            bypass_provider_cache=sso_fetcher._bypass_cache,
         )
 
 
 class AnyioSSOProvider(AioSSOProvider):
-    _deferred_credentials_cls = AnyioDeferredRefreshableCredentials
+    _deferred_credentials_cls = _AnyioDeferredResilientRefreshableCredentials
 
 
 class AioLoginCredentialFetcher(LoginCredentialFetcher):
@@ -1377,8 +1591,10 @@ class AioLoginCredentialFetcher(LoginCredentialFetcher):
         if self.feature_ids:
             register_feature_ids(self.feature_ids)
         # Reload the token from disk, we need the refresh info
-        token = self._token_loader.load_token(self._session_name)
-        private_key = self._load_private_key(token)
+        token = self._load_token(LoginInvalidCachedTokenError)
+        private_key = self._load_private_key(
+            token, LoginInvalidCachedTokenError
+        )
 
         # Check if token has already been refreshed and is still valid
         if (
@@ -1388,16 +1604,25 @@ class AioLoginCredentialFetcher(LoginCredentialFetcher):
         ):
             expiry_time = _parse_if_needed(token['accessToken']['expiresAt'])
             remaining_time = total_seconds(expiry_time - self._time_fetcher())
-            if remaining_time > self._REFRESH_THRESHOLD:
+            # Reuse the cached token unless it holds invalidated credentials.
+            invalidated = (
+                self._invalidated_access_key is not None
+                and token['accessToken'].get('accessKeyId')
+                == self._invalidated_access_key
+            )
+            if remaining_time > self._REFRESH_THRESHOLD and not invalidated:
                 return self._token_to_credentials(token)
 
         config = AioConfig(
             signature_version=botocore.UNSIGNED,
         )
-        async with self._client_creator(
-            'signin',
-            config=config,
-        ) as client:
+        client_kwargs = {'config': config}
+        # The token's signInRegion overrides the configured region.
+        # Tokens from older logins do not have it.
+        sign_in_region = token.get('signInRegion')
+        if sign_in_region:
+            client_kwargs['region_name'] = sign_in_region
+        async with self._client_creator('signin', **client_kwargs) as client:
             client.meta.events.register(
                 'before-call.signin.CreateOAuth2Token',
                 _build_add_dpop_header_handler(private_key),
@@ -1452,12 +1677,13 @@ class AioLoginCredentialFetcher(LoginCredentialFetcher):
             }
         )
         self._token_loader.save_token(self._session_name, token)
+        self._invalidated_access_key = None
 
         return self._token_to_credentials(token)
 
 
 class AioLoginProvider(LoginProvider):
-    _refreshable_credentials_cls = AioRefreshableCredentials
+    _refreshable_credentials_cls = _AioResilientRefreshableCredentials
 
     async def load(self):
         loaded_config = self._load_config()
@@ -1466,6 +1692,12 @@ class AioLoginProvider(LoginProvider):
 
         if 'login_session' not in profile_config:
             return None
+
+        if (
+            self._cached_load_error is not None
+            and _local_now() < self._cached_load_error_expires_at
+        ):
+            raise self._cached_load_error
 
         if EC is None:
             raise MissingDependencyException(
@@ -1488,7 +1720,11 @@ class AioLoginProvider(LoginProvider):
 
         # Return the current cached credentials initially,
         # regardless if they're expired
-        cached_credentials = fetcher.load_cached_credentials()
+        try:
+            cached_credentials = fetcher.load_cached_credentials()
+        except LoginTokenLoadError as e:
+            self._cache_load_error(e)
+            raise
 
         return self._refreshable_credentials_cls(
             access_key=cached_credentials['access_key'],
@@ -1499,11 +1735,13 @@ class AioLoginProvider(LoginProvider):
             method=self.METHOD,
             refresh_using=fetcher.refresh_credentials,
             time_fetcher=_local_now,
+            invalidate_provider_cache=fetcher._invalidate,
+            bypass_provider_cache=fetcher._invalidate,
         )
 
 
 class AnyioLoginProvider(AioLoginProvider):
-    _refreshable_credentials_cls = AnyioRefreshableCredentials
+    _refreshable_credentials_cls = _AnyioResilientRefreshableCredentials
 
 
 def _get_client_creator(session, region_name):

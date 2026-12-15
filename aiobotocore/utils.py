@@ -31,6 +31,7 @@ from botocore.utils import (
     S3ExpressIdentityResolver,
     S3RegionRedirector,
     S3RegionRedirectorv2,
+    _IMDSCredentialsUnavailable,
     get_environ_proxies,
     os,
     reset_plugin_context,
@@ -188,7 +189,7 @@ class AioIMDSFetcher(IMDSFetcher):
         if token is not None:
             headers['x-aws-ec2-metadata-token'] = token
         self._add_user_agent(headers)
-
+        last_failure = None
         async with self._session.acquire() as session:
             for i in range(self._num_attempts):
                 try:
@@ -202,6 +203,9 @@ class AioIMDSFetcher(IMDSFetcher):
 
                     if not should_retry:
                         return response
+                    last_failure = f'HTTP {response.status_code}'
+                    if response.status_code == 200:
+                        last_failure += ' with an empty or invalid body'
                 except RETRYABLE_HTTP_ERRORS as e:
                     logger.debug(
                         "Caught retryable HTTP exception while making metadata "
@@ -210,7 +214,11 @@ class AioIMDSFetcher(IMDSFetcher):
                         e,
                         exc_info=True,
                     )
-        raise self._RETRIES_EXCEEDED_ERROR_CLS()
+                    last_failure = str(e)
+        error = self._RETRIES_EXCEEDED_ERROR_CLS()
+        # Attach the last failure so callers can report why the request failed.
+        error.last_failure = last_failure
+        raise error
 
     async def _default_retry(self, response):
         return await self._is_non_ok_response(
@@ -245,6 +253,17 @@ class AioIMDSFetcher(IMDSFetcher):
 
 class AioInstanceMetadataFetcher(AioIMDSFetcher, InstanceMetadataFetcher):
     async def retrieve_iam_role_credentials(self):
+        # Extends expiry so callers using this fetcher directly keep static
+        # stability during IMDS outages. InstanceMetadataProvider calls
+        # _retrieve_iam_role_credentials instead, since its credentials
+        # already provide static stability.
+        credentials = await self._retrieve_iam_role_credentials()
+        if not credentials:
+            return {}
+        self._evaluate_expiration(credentials)
+        return credentials
+
+    async def _retrieve_iam_role_credentials(self):
         try:
             token = await self._fetch_metadata_token()
             role_name = await self._get_iam_role(token)
@@ -257,7 +276,6 @@ class AioInstanceMetadataFetcher(AioIMDSFetcher, InstanceMetadataFetcher):
                     'token': credentials['Token'],
                     'expiry_time': credentials['Expiration'],
                 }
-                self._evaluate_expiration(credentials)
                 return credentials
             else:
                 if 'Code' in credentials and 'Message' in credentials:
@@ -266,16 +284,32 @@ class AioInstanceMetadataFetcher(AioIMDSFetcher, InstanceMetadataFetcher):
                         'credentials: %s.',
                         credentials,
                     )
-                return {}
-        except self._RETRIES_EXCEEDED_ERROR_CLS:
+                    return _IMDSCredentialsUnavailable(
+                        f"IMDS returned {credentials['Code']}: "
+                        f"{credentials['Message']}"
+                    )
+                missing = [
+                    field
+                    for field in self._REQUIRED_CREDENTIAL_FIELDS
+                    if field not in credentials
+                ]
+                return _IMDSCredentialsUnavailable(
+                    f"IMDS response did not contain: {', '.join(missing)}"
+                )
+        except self._RETRIES_EXCEEDED_ERROR_CLS as e:
             logger.debug(
                 "Max number of attempts exceeded (%s) when "
                 "attempting to retrieve data from metadata service.",
                 self._num_attempts,
             )
+            reason = f'IMDS request failed after {self._num_attempts} attempts'
+            last_failure = getattr(e, 'last_failure', None)
+            if last_failure:
+                reason += f', last failure: {last_failure}'
+            return _IMDSCredentialsUnavailable(reason)
         except BadIMDSRequestError as e:
             logger.debug("Bad IMDS request: %s", e.request)
-        return {}
+            return _IMDSCredentialsUnavailable('IMDS rejected the request')
 
     async def _get_iam_role(self, token=None):
         return await (

@@ -5,7 +5,12 @@ from datetime import timedelta
 import dateutil.parser
 from botocore import UNSIGNED
 from botocore.compat import total_seconds
-from botocore.exceptions import ClientError, TokenRetrievalError
+from botocore.exceptions import (
+    ClientError,
+    ConnectionError,
+    HTTPClientError,
+    TokenRetrievalError,
+)
 from botocore.tokens import (
     DeferredRefreshableToken,
     FrozenAuthToken,
@@ -51,6 +56,12 @@ class AioDeferredRefreshableToken(DeferredRefreshableToken):
 
     async def get_frozen_token(self):
         await self._refresh()
+        # Throttling can skip refresh, so check expiration before returning.
+        if self._is_expired():
+            raise TokenRetrievalError(
+                provider=self.method,
+                error_msg="Token has expired and refresh failed",
+            )
         return self._frozen_token
 
     async def _refresh(self):
@@ -148,7 +159,8 @@ class AioSSOTokenProvider(SSOTokenProvider):
 
         try:
             return await self._attempt_create_token(token)
-        except ClientError:
+        except (ClientError, ConnectionError, HTTPClientError):
+            # The cached token may still be valid even if refresh fails.
             logger.warning("SSO token refresh attempt failed", exc_info=True)
             return None
 

@@ -7,6 +7,7 @@ from botocore.endpoint import (
     EndpointCreator,
     HTTPClientError,
     create_request_object,
+    get_current_datetime,
     history_recorder,
     is_valid_endpoint_url,
     is_valid_ipv6_endpoint_url,
@@ -208,7 +209,15 @@ class AioEndpoint(Endpoint):
                 "Exception received when sending HTTP request.", exc_info=True
             )
             return (None, e)
-
+        # The receive time is taken here because the retry backoff sleeps
+        # before the next ttl is calculated.
+        response_date_header = http_response.headers.get('Date')
+        retries_context = context.get('retries')
+        if response_date_header and retries_context is not None:
+            retries_context['last_response_date'] = (
+                get_current_datetime(),
+                response_date_header,
+            )
         # This returns the http_response and the parsed_data.
         response_dict = await convert_to_response_dict(
             http_response, operation_model

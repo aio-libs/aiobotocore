@@ -31,7 +31,9 @@ from botocore.credentials import (
     SharedCredentialProvider,
     SSOCredentialFetcher,
     SSOProvider,
+    _DeferredResilientRefreshableCredentials,
     _get_client_creator,
+    _ResilientRefreshableCredentials,
     create_credential_resolver,
     create_mfa_serial_refresher,
     get_credentials,
@@ -183,7 +185,7 @@ def test_protocol_parsers():
         (
             ClientCreator.create_client,
             {
-                '1c27be7d1b4374887620be970dca01a9fecf9632',
+                '035b06b82041f9dafb2b4b0ed0efff5ed017ffda',
             },
         ),
         (
@@ -197,6 +199,12 @@ def test_protocol_parsers():
             ClientCreator._register_endpoint_discovery,
             {
                 '483c6c8e035810d1b76110fc1956de76943c2f18',
+            },
+        ),
+        (
+            ClientCreator._register_credential_refresh_events,
+            {
+                '3de15ec5c2925b3db7ff67532e517b569c6fb7d1',
             },
         ),
         (
@@ -302,10 +310,7 @@ def test_protocol_parsers():
         (
             Config,
             {
-                'da2d8b797568604449695cdcf803e344bdf887eb',
-                'a3abd6cb69883934f48403acfaa5ef598c548982',
-                '935dfd04e7bf5c29a6d4044a296c84e95c06e04a',
-                '38156ab595998fc1f70fd1b254469e2511fd2fd4',
+                '8dd16d62a4af62bc117a63a8932983d9cb769c82',
             },
         ),
         # context.py
@@ -410,27 +415,51 @@ def test_protocol_parsers():
             },
         ),
         (
+            _ResilientRefreshableCredentials._refresh,
+            {
+                '4f3b536d0958c7e892513abb971134a92a790ff8',
+            },
+        ),
+        (
+            _ResilientRefreshableCredentials._protected_refresh,
+            {
+                '4fdc99afd2ba3b5c469055a88d39a5a5226665fb',
+            },
+        ),
+        (
+            _ResilientRefreshableCredentials._invalidate,
+            {
+                '6557e05dd8747a14eeb4489b436dfcec5be81f26',
+            },
+        ),
+        (
+            _DeferredResilientRefreshableCredentials.__init__,
+            {
+                '3c788ca3aeb72e945f7f490ab4791cde6fc355d7',
+            },
+        ),
+        (
             SSOCredentialFetcher._get_credentials,
             {
-                '6fdbe9d6045e98be5125fade72fb1711936666b0',
+                'baf85f12cc9cb31bdaf9ce4907f26088c19bdd85',
             },
         ),
         (
             SSOProvider.load,
             {
-                'ca09b93ac1aea3df424652536d70f0fc52d86937',
+                'cd4bb6e95cf80b2c82834816ce60e09bdd881a3a',
             },
         ),
         (
             LoginCredentialFetcher.refresh_credentials,
             {
-                '059e31ce9f0ec8b78a9fa813272ee9d241c182ef',
+                'f45df276469172865a6db98cf155268508f7f8b0',
             },
         ),
         (
             LoginProvider.load,
             {
-                '282680f216dd21a68c165dd36d16cbcaaae7bf2a',
+                '4dd58dbf843af0ac8675c6c51031e4385094bda9',
             },
         ),
         (
@@ -448,7 +477,7 @@ def test_protocol_parsers():
         (
             CachedCredentialFetcher._get_cached_credentials,
             {
-                'f578b2527712d501c021f8236bd20e68e99201f5',
+                'f88c1dee52ad2ee5a23dbcaf13ce527946a08da1',
             },
         ),
         (
@@ -467,7 +496,7 @@ def test_protocol_parsers():
         (
             AssumeRoleWithWebIdentityCredentialFetcher.__init__,
             {
-                'ab270375dfe425c5e21276590dea690fdbfe40a5',
+                'a9cfe7d8909344ff53b4a79ae6ece49ab732b99a',
             },
         ),
         (
@@ -479,7 +508,19 @@ def test_protocol_parsers():
         (
             AssumeRoleWithWebIdentityCredentialFetcher._assume_role_kwargs,
             {
-                '8fb4fefe8664b7d82a67e0fd6d6812c1c8d92285',
+                'fffb79a19700e8c1b15c2aef6f085dda87a2e4aa',
+            },
+        ),
+        (
+            AssumeRoleWithWebIdentityCredentialFetcher.fetch_credentials,
+            {
+                'aae32fe2464a461bafc4dcf6ffc37df896d9eaa1',
+            },
+        ),
+        (
+            AssumeRoleWithWebIdentityCredentialFetcher._cache_key_args,
+            {
+                'ab2225f6a5a65cacfa07b99fb83531ddb427b745',
             },
         ),
         # Ensure that the load method doesn't do anything we should asyncify
@@ -504,19 +545,31 @@ def test_protocol_parsers():
         (
             ContainerProvider._retrieve_or_fail,
             {
-                '057ebdc912f15ec4903ab2e157f339d2ae740615',
+                '4cb3f1d7d31cd301a17bd6559586d15f09195e62',
             },
         ),
         (
             ContainerProvider._create_fetcher,
             {
-                'f70e2b62a83099aa9863ed31fae7416b8a4c8df5',
+                '2a78cbf7d6a313c61057f583046f84a1db523a9c',
             },
         ),
         (
             InstanceMetadataProvider.load,
             {
-                '8b32da46500dd7b7177e1e6f781a7ce962dd3b66',
+                '481f0bda867450edcf5a885ec48d7fe2bcfa77c5',
+            },
+        ),
+        (
+            InstanceMetadataProvider._get_refresh_callback,
+            {
+                'ffd6c116907b0045c46bf9ebf324a7c8a3552f39',
+            },
+        ),
+        (
+            InstanceMetadataProvider._uses_default_retrieve,
+            {
+                '869ae13e65ec3ea502697a71e244aedd87626983',
             },
         ),
         (
@@ -600,7 +653,7 @@ def test_protocol_parsers():
         (
             AssumeRoleWithWebIdentityProvider._assume_role_with_web_identity,
             {
-                '90c6a54d339f439988856f439dbaea9f371202f7',
+                '568f6b90881eb6ecb5f97c6f44b422c85d26af56',
             },
         ),
         (
@@ -612,7 +665,7 @@ def test_protocol_parsers():
         (
             AssumeRoleProvider._load_creds_via_assume_role,
             {
-                'bc9c38d6320b5f9712570ec8570f467e5288340d',
+                '97825fbf8a0c5f3192463cbec1823c743087a45b',
             },
         ),
         (
@@ -731,7 +784,7 @@ def test_protocol_parsers():
         (
             Endpoint._do_get_response,
             {
-                'a9f3ae0f375ba9967425b1fb3e4d45537df4f1e3',
+                '29d337d63458f1fc37aabd0ac4d1572d61326d85',
             },
         ),
         (
@@ -950,7 +1003,7 @@ def test_protocol_parsers():
         (
             StreamingBody,
             {
-                'e358f72191c4c1cb37d8fe90871342abf79afde2',
+                '8f886179f3f1117a941c5f92b809e48c520ec899',
             },
         ),
         (
@@ -992,7 +1045,7 @@ def test_protocol_parsers():
         (
             StreamingBody.readinto,
             {
-                'acd81b8c85af5a757c7177c8e020218cba36cde6',
+                'f69cd1c62436ee497f6db7e33f57027a7d4f77af',
             },
         ),
         (
@@ -1103,8 +1156,7 @@ def test_protocol_parsers():
         (
             RequestSigner.sign,
             {
-                '2f1f45a6fcfcca1be2c5e292c9e1b80453e7fa57',
-                'deb7af66bc099801810eee5b00db83da2563d0a3',
+                'ccafb22ce25ff72436858c171d8af841b0365c88',
             },
         ),
         (
@@ -1122,8 +1174,7 @@ def test_protocol_parsers():
         (
             RequestSigner._choose_signer,
             {
-                'bd0e9784029b8aa182b5aec73910d94cb67c36b0',
-                '23861aeaf48509e59c131547d98cdeb4fc4af1d3',
+                'd57fc3763f02cba07a3c5604021c212ce71a0d97',
             },
         ),
         (
@@ -1160,8 +1211,7 @@ def test_protocol_parsers():
         (
             generate_presigned_post,
             {
-                'a3a834a08be2cf76c20ea137ba6b28e7a12f58ed',
-                'd93240c58dcda7b63cf2b7144ee0fea110f0e762',
+                '43673d13dae2750d561f1a8f2357c0f40d5d5a7d',
             },
         ),
         (
@@ -1216,7 +1266,7 @@ def test_protocol_parsers():
         (
             DeferredRefreshableToken.get_frozen_token,
             {
-                '846a689a25550c63d2a460555dc27148abdcc992',
+                'c6f49fcacf4df3f479a0e0396c8a1388f09674e9',
             },
         ),
         (
@@ -1240,7 +1290,7 @@ def test_protocol_parsers():
         (
             SSOTokenProvider._refresh_access_token,
             {
-                '6263c009e6d86011ca1226d61ea95163bbfca258',
+                '673ab95e93acd51b5bfa7442ce1d81a8138453fb',
             },
         ),
         (
@@ -1295,7 +1345,7 @@ def test_protocol_parsers():
         (
             IMDSFetcher._get_request,
             {
-                '118354ef768da5a7402d5d2bf6f55b4fbb2525e4',
+                'd64da6fd80019dda3ac89f588d189a3c28473771',
             },
         ),
         (
@@ -1331,7 +1381,13 @@ def test_protocol_parsers():
         (
             InstanceMetadataFetcher.retrieve_iam_role_credentials,
             {
-                '40f31ba06abb9853c2e6fea68846742bd3eda919',
+                'b19fdcc0aa489cff17ad5ea9862cd2fcb066f5d3',
+            },
+        ),
+        (
+            InstanceMetadataFetcher._retrieve_iam_role_credentials,
+            {
+                '9af54d5cd5372e5aa538898f755895a771a6caab',
             },
         ),
         (
@@ -1497,7 +1553,7 @@ def test_protocol_parsers():
         (
             URLLib3Session,
             {
-                '6eec3b237fddd4ce13cb41a7fde271143f23dc0c',
+                '7a678743e9afc8397eb11353adf6c906b25b0623',
             },
         ),
         (
@@ -1537,23 +1593,19 @@ def test_protocol_parsers():
         (
             standard.register_retry_handler,
             {
-                'da0ae35712211bc38938e93c4af8b7aeb999084e',
-                '09035248202bfd94c7ae7c532e515ec6fe2fab4b',
-                '9467973723adb514c620981f46e3faba8ecd59dc',
-                'dc2a6d66286b5413704564fe21e421343a323136',
+                'e99b0b760b387d6131d6a26f2cb0613a2d692051',
             },
         ),
         (
             standard.MaxAttemptsSeeder,
             {
-                '5ae1adc1ed7883f6c27998a117f8904c58e4551a',
+                '343508f2d7b8249ebb7df51fed1aba13299673ff',
             },
         ),
         (
             standard.RetryHandler.needs_retry,
             {
-                '89a4148d7f4af9d2795d1d0189293528aa668b59',
-                '63f0764a2a5a6f07da6b34f0bee827df0f12766a',
+                'cef21fddd9ed35b9391ba5c5b97b745c4c20e6e5',
             },
         ),
         (
@@ -1565,7 +1617,7 @@ def test_protocol_parsers():
         (
             standard.StandardRetryConditions.__init__,
             {
-                'e17de49a447769160964a2da926b7d72544efd48',
+                '643d17610b49a8c3aceed1b2c245f711ecc4b760',
             },
         ),
         (
@@ -1626,7 +1678,7 @@ def test_protocol_parsers():
         (
             StreamingChecksumBody,
             {
-                '066ff0ab92d569e3cd61890c75d3317eeacb7e97',
+                '6120a96592607619b2c077c948a21c78cce60535',
             },
         ),
         (
@@ -1650,7 +1702,7 @@ def test_protocol_parsers():
         (
             StreamingChecksumBody.readinto,
             {
-                'b1c1e9beb00edf1a281fd27cfa8d1c5e4c8bd25e',
+                '846256b3c2fd8cf806159104ffeb4708071cef33',
             },
         ),
         (
@@ -1712,13 +1764,19 @@ def test_protocol_parsers():
         (
             retryhandler._create_single_response_checker,
             {
-                'dda92bb44f295a1f61750c7e1fbc176f66cb8b44',
+                'fe26ef7af64374e7675ff6c2758f5ba6ef1ceeea',
+            },
+        ),
+        (
+            retryhandler._exclude_credential_rule,
+            {
+                'ebd0ff8d24304a1fadb87697e02507934f960740',
             },
         ),
         (
             retryhandler.RetryHandler.__call__,
             {
-                'e599399167b1f278e4cd839170f887d60eea5bfa',
+                'f0419f4bc8dbcb047a2f4160f96146610c272ce6',
             },
         ),
         (

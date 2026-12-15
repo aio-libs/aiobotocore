@@ -160,9 +160,10 @@ class AioStreamingBody(AioStreamingBodyBase):
         and return the number of bytes read.
         """
         try:
-            chunk = await self._raw_stream.content.read(len(b))
+            chunk = await self._raw_stream.content.read(memoryview(b).nbytes)
             amount_read = len(chunk)
-            b[:amount_read] = chunk
+            if amount_read:
+                memoryview(b).cast("B")[:amount_read] = chunk
         except asyncio.TimeoutError as e:
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
@@ -171,7 +172,7 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise ResponseStreamingError(error=e)
 
         self._amount_read += amount_read
-        if amount_read == 0 and len(b) > 0:
+        if amount_read == 0 and memoryview(b).nbytes > 0:
             self._verify_content_length()
         return amount_read
 
@@ -259,17 +260,18 @@ class AioHttpxStreamingBody(AioStreamingBodyBase):
         return result
 
     async def readinto(self, b: bytearray):
-        if len(b) == 0:
+        buffer_size = memoryview(b).nbytes
+        if buffer_size == 0:
             return 0
 
-        await self._fill_buffer(len(b))
-        chunk = self._buffer[: len(b)]
+        await self._fill_buffer(buffer_size)
+        chunk = self._buffer[:buffer_size]
         amount_read = len(chunk)
-        b[:amount_read] = chunk
+        memoryview(b).cast("B")[:amount_read] = chunk
         self._buffer = self._buffer[amount_read:]
 
         self._amount_read += amount_read
-        if amount_read == 0 and len(b) > 0:
+        if amount_read == 0 and buffer_size > 0:
             self._verify_content_length()
         return amount_read
 
