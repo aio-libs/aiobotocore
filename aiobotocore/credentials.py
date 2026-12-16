@@ -1394,10 +1394,13 @@ class AioLoginCredentialFetcher(LoginCredentialFetcher):
         config = AioConfig(
             signature_version=botocore.UNSIGNED,
         )
-        async with self._client_creator(
-            'signin',
-            config=config,
-        ) as client:
+        client_kwargs = {'config': config}
+        # The token's signInRegion overrides the configured region.
+        # Tokens from older logins do not have it.
+        sign_in_region = token.get('signInRegion')
+        if sign_in_region:
+            client_kwargs['region_name'] = sign_in_region
+        async with self._client_creator('signin', **client_kwargs) as client:
             client.meta.events.register(
                 'before-call.signin.CreateOAuth2Token',
                 _build_add_dpop_header_handler(private_key),
