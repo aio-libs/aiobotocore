@@ -116,6 +116,7 @@ class AioRequestSigner(RequestSigner):
             region_name=region_name,
             signature_version=signature_version,
             context=context,
+            operation_name=operation_name,
         )
 
         if response is not None:

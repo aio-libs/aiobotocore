@@ -1123,8 +1123,7 @@ def test_protocol_parsers():
         (
             RequestSigner._choose_signer,
             {
-                'bd0e9784029b8aa182b5aec73910d94cb67c36b0',
-                '23861aeaf48509e59c131547d98cdeb4fc4af1d3',
+                'd57fc3763f02cba07a3c5604021c212ce71a0d97',
             },
         ),
         (
