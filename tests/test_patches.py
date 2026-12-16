@@ -468,7 +468,7 @@ def test_protocol_parsers():
         (
             AssumeRoleWithWebIdentityCredentialFetcher.__init__,
             {
-                'ab270375dfe425c5e21276590dea690fdbfe40a5',
+                'a9cfe7d8909344ff53b4a79ae6ece49ab732b99a',
             },
         ),
         (
@@ -478,9 +478,21 @@ def test_protocol_parsers():
             },
         ),
         (
+            AssumeRoleWithWebIdentityCredentialFetcher.fetch_credentials,
+            {
+                'aae32fe2464a461bafc4dcf6ffc37df896d9eaa1',
+            },
+        ),
+        (
+            AssumeRoleWithWebIdentityCredentialFetcher._cache_key_args,
+            {
+                'ab2225f6a5a65cacfa07b99fb83531ddb427b745',
+            },
+        ),
+        (
             AssumeRoleWithWebIdentityCredentialFetcher._assume_role_kwargs,
             {
-                '8fb4fefe8664b7d82a67e0fd6d6812c1c8d92285',
+                'fffb79a19700e8c1b15c2aef6f085dda87a2e4aa',
             },
         ),
         # Ensure that the load method doesn't do anything we should asyncify
