@@ -951,7 +951,7 @@ def test_protocol_parsers():
         (
             StreamingBody,
             {
-                'e358f72191c4c1cb37d8fe90871342abf79afde2',
+                '8f886179f3f1117a941c5f92b809e48c520ec899',
             },
         ),
         (
@@ -993,7 +993,7 @@ def test_protocol_parsers():
         (
             StreamingBody.readinto,
             {
-                'acd81b8c85af5a757c7177c8e020218cba36cde6',
+                'f69cd1c62436ee497f6db7e33f57027a7d4f77af',
             },
         ),
         (
@@ -1497,6 +1497,7 @@ def test_protocol_parsers():
             URLLib3Session,
             {
                 '6eec3b237fddd4ce13cb41a7fde271143f23dc0c',
+                '7a678743e9afc8397eb11353adf6c906b25b0623',
             },
         ),
         (
@@ -1621,7 +1622,7 @@ def test_protocol_parsers():
         (
             StreamingChecksumBody,
             {
-                '066ff0ab92d569e3cd61890c75d3317eeacb7e97',
+                '6120a96592607619b2c077c948a21c78cce60535',
             },
         ),
         (
@@ -1645,7 +1646,7 @@ def test_protocol_parsers():
         (
             StreamingChecksumBody.readinto,
             {
-                'b1c1e9beb00edf1a281fd27cfa8d1c5e4c8bd25e',
+                '846256b3c2fd8cf806159104ffeb4708071cef33',
             },
         ),
         (
