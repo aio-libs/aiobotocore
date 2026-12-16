@@ -11,14 +11,30 @@ from .context import with_current_context
 
 
 class AioPageIterator(PageIterator):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._page_generator = self._iterate_pages()
+
     def __aiter__(self):
-        return self.__anext__()
+        return self
+
+    async def __anext__(self):
+        return await self._page_generator.__anext__()
+
+    async def aclose(self):
+        await self._page_generator.aclose()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        await self.aclose()
 
     @with_current_context(partial(register_feature_id, 'PAGINATOR'))
     async def _make_request(self, current_kwargs):
         return await self._method(**current_kwargs)
 
-    async def __anext__(self):
+    async def _iterate_pages(self):
         current_kwargs = self._op_kwargs
         previous_next_token = None
         next_token = {key: None for key in self._input_token}
