@@ -23,6 +23,7 @@ from unittest import mock  # noqa: F401
 
 import botocore.loaders
 from botocore.compat import HAS_CRT, parse_qs, urlparse
+from botocore.configprovider import create_botocore_default_config_mapping
 
 import aiobotocore.session
 from aiobotocore.awsrequest import AioAWSResponse
@@ -67,6 +68,11 @@ def create_session(**kwargs):
     session.register_component('data_loader', _LOADER)
     session.set_config_variable('credentials_file', 'noexist/foo/botocore')
     return session
+
+
+def get_botocore_default_config_mapping():
+    session = aiobotocore.session.get_session()
+    return create_botocore_default_config_mapping(session)
 
 
 @contextlib.contextmanager

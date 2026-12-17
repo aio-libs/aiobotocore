@@ -116,6 +116,7 @@ class AioRequestSigner(RequestSigner):
             region_name=region_name,
             signature_version=signature_version,
             context=context,
+            operation_name=operation_name,
         )
 
         if response is not None:
@@ -493,6 +494,8 @@ async def generate_presigned_post(
 
     if conditions is None:
         conditions = []
+    else:
+        conditions = conditions.copy()
 
     context = {
         'is_presign_request': True,
