@@ -25,7 +25,7 @@ repos:
   - id: ruff-format
 - repo: https://github.com/astral-sh/uv-pre-commit
   # yamllint disable-line rule:line-length
-  rev: c58479ef13b52c53ef39c6481614eba04d78b46f  # 0.11.12
+  rev: 9c045ec19dc98040ec6b39dc18b1939e9640187a  # frozen: 0.14.0
   hooks:
   - id: uv-lock
 # Fails if a git-tracked file is missing from the sdist (or vice versa).
@@ -34,7 +34,7 @@ repos:
 # checkout, and downstream packagers build from it.
 - repo: https://github.com/henryiii/check-sdist
   # yamllint disable-line rule:line-length
-  rev: 377c4f639d3c5fd025ee882a22ae243e12bef469  # v1.5.0
+  rev: 5230295f53448dcfc8cc4a9eb00cc776ca92f964  # frozen: v1.6.0
   hooks:
   - id: check-sdist
     args: [--inject-junk]
@@ -43,7 +43,7 @@ repos:
     - hatch-fancy-pypi-readme>=24.1.0
 - repo: https://github.com/adrienverge/yamllint
   # yamllint disable-line rule:line-length
-  rev: 79a6b2b1392eaf49cdd32ac4f14be1a809bbd8f7  # v1.37.1
+  rev: cba56bcde1fdd01c1deb3f945e69764c291a6530  # frozen: v1.38.0
   hooks:
   - id: yamllint
     args: [--strict]
@@ -54,12 +54,12 @@ repos:
   - id: rumdl
 - repo: https://github.com/sphinx-contrib/sphinx-lint
   # yamllint disable-line rule:line-length
-  rev: c883505f64b59c3c5c9375191e4ad9f98e727ccd  # v1.0.2
+  rev: 753f5c6d22c5a06d55494a3b1388f9af88258502  # frozen: v1.1.0
   hooks:
   - id: sphinx-lint
 - repo: https://github.com/python-jsonschema/check-jsonschema
   # yamllint disable-line rule:line-length
-  rev: ba8f7ac0e0c0d25bae15b628b634316e7d201db5  # 0.36.1
+  rev: d1da4c0f8c655437c971dd11256394e34b4dbedd  # frozen: 0.40.0
   hooks:
   - id: check-dependabot
   - id: check-github-workflows

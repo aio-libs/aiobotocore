@@ -115,7 +115,7 @@ evals = [
 
 [tool.uv]
 default-groups = ["dev"]  # transitively pulls in ``test`` and ``botocore-dev``
-required-version = ">=0.8.4,<0.14"
+required-version = ">=0.8.4,<0.15"
 
 [tool.hatch.version]
 path = "aiobotocore/__init__.py"
