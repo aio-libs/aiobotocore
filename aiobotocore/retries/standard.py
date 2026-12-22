@@ -3,7 +3,6 @@ import asyncio
 from botocore.retries.standard import (
     _SERVICE_MAX_ATTEMPTS,
     DEFAULT_MAX_ATTEMPTS,
-    NEW_RETRIES_ENABLED,
     ExponentialBackoff,
     MaxAttemptsChecker,
     MaxAttemptsSeeder,
@@ -16,6 +15,7 @@ from botocore.retries.standard import (
     StandardRetryConditions,
     ThrottledRetryableChecker,
     ThrottlingErrorDetector,
+    ThrottlingStatusCodeChecker,
     TransientRetryableChecker,
     logger,
     quota,
@@ -37,56 +37,38 @@ def register_retry_handler(client, max_attempts=None):
         else AioRetryHandler
     )
 
-    if NEW_RETRIES_ENABLED:
-        if (
-            max_attempts is None
-            and service_event_name in _SERVICE_MAX_ATTEMPTS
-        ):
-            max_attempts = _SERVICE_MAX_ATTEMPTS[service_event_name]
-        elif max_attempts is None:
-            max_attempts = DEFAULT_MAX_ATTEMPTS
-        # The ``max`` token of the ``amz-sdk-request`` header is otherwise
-        # only populated once a retry is attempted, so it's missing from
-        # the initial attempt.  Seeding it here ensures that it's present
-        # on every attempt. This handler runs before ``add_retry_headers``
-        # because the emitter invokes more specific events first, and
-        # ``add_retry_headers`` is registered on the generic
-        # ``request-created``.
-        client.meta.events.register(
-            f'request-created.{service_event_name}',
-            MaxAttemptsSeeder(max_attempts).seed_max_attempts,
-            unique_id=f'seed-max-attempts-{service_event_name}',
-        )
-        throttling_detector = ThrottlingErrorDetector(retry_event_adapter)
-        retry_quota = RetryQuotaChecker(
-            quota.RetryQuota(), throttling_detector
-        )
-        handler = retry_handler_cls(
-            retry_policy=AioRetryPolicy(
-                retry_checker=AioStandardRetryConditions(
-                    max_attempts=max_attempts
-                ),
-                retry_backoff=ExponentialBackoff(
-                    service_name=service_event_name,
-                    throttling_detector=throttling_detector,
-                ),
+    if max_attempts is None and service_event_name in _SERVICE_MAX_ATTEMPTS:
+        max_attempts = _SERVICE_MAX_ATTEMPTS[service_event_name]
+    elif max_attempts is None:
+        max_attempts = DEFAULT_MAX_ATTEMPTS
+    # The ``max`` token of the ``amz-sdk-request`` header is otherwise
+    # only populated once a retry is attempted, so it's missing from
+    # the initial attempt.  Seeding it here ensures that it's present
+    # on every attempt. This handler runs before ``add_retry_headers``
+    # because the emitter invokes more specific events first, and
+    # ``add_retry_headers`` is registered on the generic
+    # ``request-created``.
+    client.meta.events.register(
+        f'request-created.{service_event_name}',
+        MaxAttemptsSeeder(max_attempts).seed_max_attempts,
+        unique_id=f'seed-max-attempts-{service_event_name}',
+    )
+    throttling_detector = ThrottlingErrorDetector(retry_event_adapter)
+    retry_quota = RetryQuotaChecker(quota.RetryQuota(), throttling_detector)
+    handler = retry_handler_cls(
+        retry_policy=AioRetryPolicy(
+            retry_checker=AioStandardRetryConditions(
+                max_attempts=max_attempts
             ),
-            retry_event_adapter=retry_event_adapter,
-            retry_quota=retry_quota,
-            service_name=service_event_name,
-        )
-    else:
-        retry_quota = RetryQuotaChecker(quota.RetryQuota())
-        handler = retry_handler_cls(
-            retry_policy=AioRetryPolicy(
-                retry_checker=AioStandardRetryConditions(
-                    max_attempts=max_attempts or DEFAULT_MAX_ATTEMPTS
-                ),
-                retry_backoff=ExponentialBackoff(),
+            retry_backoff=ExponentialBackoff(
+                service_name=service_event_name,
+                throttling_detector=throttling_detector,
             ),
-            retry_event_adapter=retry_event_adapter,
-            retry_quota=retry_quota,
-        )
+        ),
+        retry_event_adapter=retry_event_adapter,
+        retry_quota=retry_quota,
+        service_name=service_event_name,
+    )
 
     client.meta.events.register(
         f'after-call.{service_event_name}', retry_quota.release_retry_quota
@@ -118,23 +100,22 @@ class AioRetryHandler(RetryHandler):
                     retry_delay,
                 )
             else:
-                if NEW_RETRIES_ENABLED:
-                    if self._is_long_polling_operation(context):
-                        polling_delay = self._retry_policy.compute_retry_delay(
-                            context
-                        )
-                        await self._sleep(polling_delay)
-                        logger.debug(
-                            "Retry needed but retry quota reached, "
-                            "not retrying request."
-                        )
-                        self._retry_event_adapter.adapt_retry_response_from_context(
-                            context
-                        )
-                        # Return False (non-None) to prevent any later needs-retry
-                        # handler from returning a delay that would cause
-                        # _needs_retry in endpoint.py to sleep again.
-                        return False
+                if self._is_long_polling_operation(context):
+                    polling_delay = self._retry_policy.compute_retry_delay(
+                        context
+                    )
+                    await self._sleep(polling_delay)
+                    logger.debug(
+                        "Retry needed but retry quota reached, "
+                        "not retrying request."
+                    )
+                    self._retry_event_adapter.adapt_retry_response_from_context(
+                        context
+                    )
+                    # Return False (non-None) to prevent any later needs-retry
+                    # handler from returning a delay that would cause
+                    # _needs_retry in endpoint.py to sleep again.
+                    return False
                 logger.debug(
                     "Retry needed but retry quota reached, "
                     "not retrying request."
@@ -168,6 +149,7 @@ class AioStandardRetryConditions(StandardRetryConditions):
             [
                 TransientRetryableChecker(),
                 ThrottledRetryableChecker(),
+                ThrottlingStatusCodeChecker(),
                 ModeledRetryableChecker(),
                 AioOrRetryChecker(
                     [
