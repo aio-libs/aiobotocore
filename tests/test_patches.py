@@ -812,6 +812,12 @@ def test_protocol_parsers():
         ),
         # paginate.py
         (
+            PageIterator.__init__,
+            {
+                '2b6eea9ddd3f8c449af9677c198be4a608f10626',
+            },
+        ),
+        (
             PageIterator.__iter__,
             {
                 '0bfe2ffb0ea63faa1f28cc22250ce626959d05d1',
