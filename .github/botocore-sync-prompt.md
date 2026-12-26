@@ -421,7 +421,7 @@ cleanup, not the sync.
    | `setup.py`: `python_requires`, `Programming Language :: Python` classifiers | `pyproject.toml`: `requires-python`, `classifiers` | Dropping a Python version also moves ruff's `target-version` and the CI matrix. |
    | `setup.py` / `setup.cfg`: `install_requires` bounds | `pyproject.toml`: `dependencies` | Only packages aiobotocore also declares (`jmespath`, `python-dateutil`). |
    | `.pre-commit-config.yaml`: `ruff-pre-commit` rev | `.pre-commit-config.yaml`: same hook | Copy the SHA and its `# frozen:` comment, then run pre-commit on all files and commit its reformat. |
-   | `pyproject.toml`: `[tool.ruff*]` | `pyproject.toml`: `[tool.ruff*]` | Keep aiobotocore-only keys. |
+   | `pyproject.toml`: `[tool.ruff*]` | `.ruff.toml` | Keep aiobotocore-only keys. |
    | `requirements-dev.txt` | `pyproject.toml`: `[dependency-groups] botocore-dev` | Keep deviations that carry a comment explaining them. |
    | `.github/workflows/run-tests.yml`: Python matrix | `.github/workflows/ci-cd.yml`: Python matrix | Don't edit workflow files; CI changes get a human's review. List the change under "Needs a human" in the PR body. |
 
