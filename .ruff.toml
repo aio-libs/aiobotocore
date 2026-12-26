@@ -1,0 +1,70 @@
+exclude = [
+  ".bzr",
+  ".direnv",
+  ".eggs",
+  ".git",
+  ".git-rewrite",
+  ".hg",
+  ".ipynb_checkpoints",
+  ".mypy_cache",
+  ".nox",
+  ".pants.d",
+  ".pyenv",
+  ".pytest_cache",
+  ".pytype",
+  ".ruff_cache",
+  ".svn",
+  ".tox",
+  ".venv",
+  ".vscode",
+  "__pypackages__",
+  "_build",
+  "buck-out",
+  "build",
+  "dist",
+  "node_modules",
+  "site-packages",
+  "venv",
+]
+
+# Format same as Black.
+indent-width = 4
+line-length = 79
+
+target-version = "py310"
+
+[format]
+docstring-code-format = false
+docstring-code-line-length = "dynamic"
+
+# Like Black, use double quotes for strings, spaces for indents
+# and trailing commas.
+indent-style = "space"
+line-ending = "auto"
+quote-style = "preserve"
+skip-magic-trailing-comma = false
+
+[lint]
+# Allow unused variables when underscore-prefixed.
+dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+# Allow fix for all enabled rules (when `--fix`) is provided.
+fixable = [
+  "ALL",
+]
+
+ignore = []
+
+# Unlike Flake8, Ruff doesn't enable pycodestyle warnings (`W`) or
+# McCabe complexity (`C901`) by default.
+select = [
+  "E4",  # pycodestyle
+  "E7",  # pycodestyle
+  "E9",  # pycodestyle
+  "F",  # Pyflakes
+  "G",  # Log formatting
+  "I",  # Import sorting
+  "UP",  # PyUpgrade
+]
+
+unfixable = []
