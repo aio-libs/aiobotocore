@@ -1,8 +1,6 @@
 import asyncio
 import contextlib
 
-import aiohttp
-import aiohttp.client_exceptions
 import botocore.response
 from botocore.response import (
     ReadTimeoutError,
@@ -11,6 +9,12 @@ from botocore.response import (
 
 from aiobotocore import parsers
 from aiobotocore._httpx import httpx
+
+try:
+    from aiohttp import ClientConnectionError as _AIOHTTP_STREAM_ERRORS
+except ImportError:
+    # Never matches, so a custom backend works without aiohttp installed.
+    _AIOHTTP_STREAM_ERRORS = ()
 
 if httpx is not None:
     _HTTPX_READ_TIMEOUTS: tuple[type[BaseException], ...] = (
@@ -147,7 +151,7 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
             )
-        except aiohttp.client_exceptions.ClientConnectionError as e:
+        except _AIOHTTP_STREAM_ERRORS as e:
             raise ResponseStreamingError(error=e)
 
         self._amount_read += len(chunk)
@@ -167,7 +171,7 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
             )
-        except aiohttp.client_exceptions.ClientConnectionError as e:
+        except _AIOHTTP_STREAM_ERRORS as e:
             raise ResponseStreamingError(error=e)
 
         self._amount_read += amount_read

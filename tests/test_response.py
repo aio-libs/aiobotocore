@@ -1,6 +1,8 @@
 import asyncio
 import gzip
 import io
+import subprocess
+import sys
 from unittest.mock import MagicMock
 
 import pytest
@@ -569,3 +571,48 @@ async def test_httpx_read_amt_translates_stream_errors(error, expected):
     stream = HttpxStreamingBody(FailingHttpxResponse(error()), None)
     with pytest.raises(expected):
         await stream.read(64)
+
+
+def test_streaming_body_without_aiohttp():
+    subprocess.run(
+        [
+            sys.executable,
+            '-I',
+            '-c',
+            """
+import asyncio
+import sys
+
+sys.modules['aiohttp'] = None
+
+from aiobotocore.response import AioStreamingBody
+
+
+class Content:
+    def __init__(self, data):
+        self._data = data
+
+    async def read(self, amt):
+        amt = len(self._data) if amt < 0 else amt
+        chunk, self._data = self._data[:amt], self._data[amt:]
+        return chunk
+
+
+class RawStream:
+    url = 'http://example.com'
+
+    def __init__(self, data):
+        self.content = Content(data)
+
+
+async def main():
+    assert await AioStreamingBody(RawStream(b'12345'), 5).read() == b'12345'
+    buf = bytearray(5)
+    assert await AioStreamingBody(RawStream(b'12345'), 5).readinto(buf) == 5
+    assert buf == b'12345'
+
+asyncio.run(main())
+""",
+        ],
+        check=True,
+    )

@@ -6,17 +6,6 @@ import socket
 import ssl
 from concurrent.futures import CancelledError
 
-import aiohttp  # lgtm [py/import-and-import-from]
-from aiohttp import (
-    ClientConnectionError,
-    ClientConnectorError,
-    ClientHttpProxyError,
-    ClientProxyConnectionError,
-    ClientSSLError,
-    ServerDisconnectedError,
-    ServerTimeoutError,
-)
-from aiohttp.client import URL
 from botocore.httpsession import (
     MAX_POOL_CONNECTIONS,
     ConnectionClosedError,
@@ -46,27 +35,6 @@ from ._constants import DEFAULT_KEEPALIVE_TIMEOUT
 from ._endpoint_helpers import _IOBaseWrapper, _text
 
 
-class _ProxySSLTCPConnector(aiohttp.TCPConnector):
-    """A TCPConnector that uses a separate SSL context for the proxy hop.
-
-    aiohttp builds the proxy request with ``ssl=req.ssl``, so the proxy
-    connection and the tunnelled endpoint connection would otherwise share one
-    context — and the endpoint's client certificate would be offered to the
-    proxy. urllib3 passes ``cert_file=None`` when wrapping the proxy socket, so
-    botocore never does that; this keeps the two apart the same way.
-    """
-
-    def __init__(self, *args, proxy_ssl_context=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._proxy_ssl_context = proxy_ssl_context
-
-    def _update_proxy_auth_header_and_build_proxy_req(self, req):
-        proxy_req = super()._update_proxy_auth_header_and_build_proxy_req(req)
-        if self._proxy_ssl_context is not None:
-            proxy_req._ssl = self._proxy_ssl_context
-        return proxy_req
-
-
 class AIOHTTPSession:
     def __init__(
         self,
@@ -79,6 +47,8 @@ class AIOHTTPSession:
         proxies_config=None,
         connector_args=None,
     ):
+        from ._aiohttp import aiohttp
+
         self._exit_stack = contextlib.AsyncExitStack()
 
         # TODO: handle socket_options
@@ -211,6 +181,8 @@ class AIOHTTPSession:
         return ssl_context, proxy_ssl_context
 
     async def _create_connector(self, proxy_url):
+        from ._aiohttp import _ProxySSLTCPConnector
+
         # TCPConnector binds the running loop, so build it here.
         # Dispatch blocking SSL file I/O to a thread. (#1469)
         if self._verify or self._cert_file or proxy_url:
@@ -232,6 +204,8 @@ class AIOHTTPSession:
         if not (session := self._sessions.get(proxy_url)):
             async with self._sessions_lock:
                 if not (session := self._sessions.get(proxy_url)):
+                    import aiohttp
+
                     connector = await self._create_connector(proxy_url)
                     self._sessions[proxy_url] = (
                         session
@@ -265,11 +239,25 @@ class AIOHTTPSession:
         read_timeout = context.get('read_timeout')
         if read_timeout is None:
             return None
+        import aiohttp
+
         return aiohttp.ClientTimeout(
             sock_connect=self._timeout.sock_connect, sock_read=read_timeout
         )
 
     async def send(self, request):
+        import aiohttp
+        from aiohttp import (
+            ClientConnectionError,
+            ClientConnectorError,
+            ClientHttpProxyError,
+            ClientProxyConnectionError,
+            ClientSSLError,
+            ServerDisconnectedError,
+            ServerTimeoutError,
+        )
+        from aiohttp.client import URL
+
         try:
             proxy_url = self._proxy_config.proxy_url_for(request.url)
             proxy_headers = self._proxy_config.proxy_headers_for(request.url)
