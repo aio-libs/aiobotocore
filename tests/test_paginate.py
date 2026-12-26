@@ -1,11 +1,12 @@
 import inspect
 from collections.abc import AsyncIterator
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, aclosing
 
 import aioitertools
 import jmespath
 import pytest
 
+from aiobotocore.httpxsession import HttpxSession
 from aiobotocore.paginate import (
     AioPageIterator,
     AioPaginator,
@@ -48,6 +49,23 @@ def _make_page_iterator(cls=AioPageIterator, fail_on_page=None):
     return pages, get_calls
 
 
+def _tracked(base):
+    """Page iterator that records when its page generator has finished."""
+
+    class TrackedPageIterator(base):
+        cleaned_up = False
+
+        async def _paginate(self):
+            try:
+                async with aclosing(super()._paginate()) as pages:
+                    async for page in pages:
+                        yield page
+            finally:
+                self.cleaned_up = True
+
+    return TrackedPageIterator
+
+
 async def test_page_iterator_async_iterator_protocol():
     pages, get_calls = _make_page_iterator()
 
@@ -80,13 +98,15 @@ async def test_page_iterator_async_for_exhaustion():
 
 
 async def test_page_iterator_aclose_stops_early():
-    pages, get_calls = _make_page_iterator()
+    pages, get_calls = _make_page_iterator(cls=_tracked(AioPageIterator))
 
     first = await anext(pages)
     assert first == {'Items': [0], 'NextToken': '1'}
     assert get_calls() == 1
+    assert not pages.cleaned_up
 
     await pages.aclose()
+    assert pages.cleaned_up
     await pages.aclose()
 
     with pytest.raises(StopAsyncIteration):
@@ -107,7 +127,7 @@ async def test_page_iterator_aclose_before_start():
 
 
 async def test_page_iterator_async_context_manager_closes_on_break():
-    pages, get_calls = _make_page_iterator()
+    pages, get_calls = _make_page_iterator(cls=_tracked(AioPageIterator))
 
     seen = []
     async with pages as it:
@@ -115,6 +135,8 @@ async def test_page_iterator_async_context_manager_closes_on_break():
         async for page in it:
             seen.append(page['Items'][0])
             break
+        assert not pages.cleaned_up
+    assert pages.cleaned_up
 
     assert seen == [0]
     assert get_calls() == 1
@@ -124,13 +146,14 @@ async def test_page_iterator_async_context_manager_closes_on_break():
 
 
 async def test_page_iterator_async_context_manager_propagates_error():
-    pages, get_calls = _make_page_iterator()
+    pages, get_calls = _make_page_iterator(cls=_tracked(AioPageIterator))
 
     with pytest.raises(ValueError, match='stop early'):
         async with pages as it:
             await anext(it)
             raise ValueError('stop early')
 
+    assert pages.cleaned_up
     assert get_calls() == 1
     with pytest.raises(StopAsyncIteration):
         await anext(pages)
@@ -161,8 +184,21 @@ async def test_page_iterator_search_build_full_result_and_result_key_iters():
         item async for (item,) in aioitertools.zip_longest(rk_aio.__aiter__())
     ] == [0, 1, 2]
 
-    pages_anyio, _ = _make_page_iterator(cls=AnyioPageIterator)
-    (rk_anyio,) = pages_anyio.result_key_iters()
+
+# Only HTTPX-marked tests keep their Trio case.
+@pytest.mark.config_kwargs({'http_session_cls': HttpxSession})
+async def test_anyio_page_iterator():
+    pages, get_calls = _make_page_iterator(cls=_tracked(AnyioPageIterator))
+    async with pages:
+        assert await anext(pages) == {'Items': [0], 'NextToken': '1'}
+        assert not pages.cleaned_up
+    assert pages.cleaned_up
+    assert get_calls() == 1
+    with pytest.raises(StopAsyncIteration):
+        await anext(pages)
+
+    pages_rk, _ = _make_page_iterator(cls=AnyioPageIterator)
+    (rk_anyio,) = pages_rk.result_key_iters()
     assert [item async for item in rk_anyio] == [0, 1, 2]
 
 
