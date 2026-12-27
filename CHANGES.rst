@@ -1,6 +1,27 @@
 Changes
 -------
 
+3.11.0 (2026-12-27)
+^^^^^^^^^^^^^^^^^^^
+* bump botocore dependency specification to support
+  ``"botocore >= 1.44.21, < 1.44.24"`` and port the upstream behavior changes
+  to the async implementations: unmodeled HTTP 429 responses are now retried
+  (``ThrottlingStatusCodeChecker``) and long-polling operations back off when
+  the retry quota runs out; the web-identity token is loaded once per fetch
+  and used for the credential cache key; login credentials use the token's
+  ``signInRegion``; ``readinto`` on streaming bodies supports typed arrays,
+  0-dim memoryviews and zero-byte buffers; ``operation_name`` is forwarded to
+  ``choose-signer``; and ``generate_presigned_post`` no longer mutates the
+  caller's ``conditions`` (#1802, #1843)
+* fix ``AIOHTTPSession`` following HTTP redirects itself, which dropped the
+  ``Authorization`` header on cross-host redirects and caused S3
+  ``AccessDenied`` errors on newly created buckets; 3xx responses are now
+  handed back to botocore so ``S3RegionRedirectorv2`` can re-sign the request
+  (#1804, see #1005)
+* fix httpx-backed clients silently opening a new, never-closed connection pool
+  when used after ``close()`` / leaving ``async with``; they now raise
+  ``HTTPClientError``, matching the aiohttp backend (#1819)
+
 3.10.0 (2026-10-23)
 ^^^^^^^^^^^^^^^^^^^
 * support Python 3.15 and declare it in the package classifiers (#1780)
