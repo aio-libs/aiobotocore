@@ -36,10 +36,8 @@ def patched_sleep(mocker):
 
 
 @pytest.fixture
-def new_retries_enabled(mocker):
-    # aiobotocore's register_retry_handler reads its own imported copy.
-    mocker.patch('botocore.retries.standard.NEW_RETRIES_ENABLED', True)
-    mocker.patch('aiobotocore.retries.standard.NEW_RETRIES_ENABLED', True)
+def retry_mode_legacy(monkeypatch):
+    monkeypatch.setenv('AWS_RETRY_MODE', 'legacy')
 
 
 @contextlib.asynccontextmanager
@@ -95,13 +93,15 @@ async def test_can_override_max_attempts(patched_session):
 
 async def test_standard_mode_has_default_3_retries(patched_session):
     async with patched_session.create_client(
-        'dynamodb', REGION, config=Config(retries={'mode': 'standard'})
+        'codecommit', REGION, config=Config(retries={'mode': 'standard'})
     ) as client:
         async with assert_will_retry_n_times(client, 2):
-            await client.list_tables()
+            await client.list_repositories()
 
 
-async def test_user_agent_has_legacy_mode_feature_id(patched_session):
+async def test_user_agent_has_legacy_mode_feature_id(
+    patched_session, retry_mode_legacy
+):
     async with patched_session.create_client('dynamodb', REGION) as client:
         feature_lists = await get_feature_id_lists_from_retries(client)
     # Confirm all requests register `'RETRY_MODE_LEGACY': 'D'`
@@ -109,18 +109,14 @@ async def test_user_agent_has_legacy_mode_feature_id(patched_session):
 
 
 @pytest.mark.parametrize('retry_mode', ['standard', 'adaptive'])
-async def test_max_present_on_initial_attempt(
-    patched_session, new_retries_enabled, retry_mode
-):
+async def test_max_present_on_initial_attempt(patched_session, retry_mode):
     config = Config(retries={'mode': retry_mode, 'total_max_attempts': 3})
     headers = await sdk_request_headers(patched_session, config, [200])
     assert headers == [b'attempt=1; max=3']
 
 
 @pytest.mark.parametrize('retry_mode', ['standard', 'adaptive'])
-async def test_max_consistent_across_retries(
-    patched_session, new_retries_enabled, retry_mode
-):
+async def test_max_consistent_across_retries(patched_session, retry_mode):
     config = Config(retries={'mode': retry_mode, 'total_max_attempts': 3})
     headers = await sdk_request_headers(
         patched_session, config, [500, 500, 200]
@@ -129,9 +125,7 @@ async def test_max_consistent_across_retries(
     assert all(b'max=3' in header for header in headers)
 
 
-async def test_service_specific_max_attempts(
-    patched_session, new_retries_enabled
-):
+async def test_service_specific_max_attempts(patched_session):
     # DynamoDB overrides the default of 3.
     config = Config(retries={'mode': 'standard'})
     headers = await sdk_request_headers(patched_session, config, [200])

@@ -10,7 +10,9 @@
 # distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
+import ctypes
 import io
+from array import array
 from io import BytesIO
 from unittest import mock
 
@@ -560,9 +562,11 @@ class TestStreamingChecksumBody:
 
     @pytest.fixture
     def make_wrapper(self, fake_body):
-        def make_wrapper(checksum):
+        def make_wrapper(checksum, body=None):
+            # ``body`` overrides the default body for tests that need a
+            # different payload (e.g. a body shorter than the buffer).
             return StreamingChecksumBody(
-                fake_body,
+                fake_body if body is None else AsyncBytesIO(body),
                 None,
                 Crc32Checksum(),
                 checksum,
@@ -655,6 +659,34 @@ class TestStreamingChecksumBody:
         # validates the checksum of the body contents read
         with pytest.raises(FlexibleChecksumError):
             await wrapper.readinto(chunk)
+
+    async def test_readinto_typed_array_partial_read(self, make_wrapper):
+        fake_body = b"abc"
+        wrapper = make_wrapper("NSRBwg==", body=fake_body)
+        buffer = array("I", [0, 0])
+        assert 3 == await wrapper.readinto(buffer)
+        # Reaching EOF validates the checksum of exactly the 3 bytes read
+        assert 0 == await wrapper.readinto(buffer)
+
+    async def test_readinto_typed_array_partial_read_bad(self, make_wrapper):
+        fake_body = b"abc"
+        wrapper = make_wrapper("duorhq==", body=fake_body)
+        buffer = array("I", [0, 0])
+        assert 3 == await wrapper.readinto(buffer)
+        with pytest.raises(FlexibleChecksumError):
+            await wrapper.readinto(buffer)
+
+    async def test_readinto_zero_dim_memoryview(self, make_wrapper):
+        fake_body = b"abc"
+        wrapper = make_wrapper("NSRBwg==", body=fake_body)
+        buffer = memoryview(ctypes.c_uint32())
+        assert 3 == await wrapper.readinto(buffer)
+        assert 0 == await wrapper.readinto(buffer)
+
+    async def test_readinto_zero_byte_multidimensional_buffer(self, wrapper):
+        buffer = memoryview((ctypes.c_uint8 * 0 * 2)())
+        assert 0 == await wrapper.readinto(buffer)
+        assert wrapper.checksum.b64digest() == "AAAAAA=="
 
     async def test_readinto_zero_bytes(self, wrapper):
         # Test that readinto returns 0 when 0 bytes are requested

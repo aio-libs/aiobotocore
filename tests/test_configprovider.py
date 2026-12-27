@@ -5,7 +5,7 @@ from aiobotocore.config import AioConfig
 
 @pytest.mark.parametrize(
     'defaults_mode,retry_mode',
-    [('legacy', 'legacy'), ('standard', 'standard'), ('auto', 'standard')],
+    [('legacy', 'standard'), ('standard', 'standard'), ('auto', 'standard')],
 )
 async def test_defaults_mode(
     monkeypatch, defaults_mode, retry_mode, http_session_cls, session

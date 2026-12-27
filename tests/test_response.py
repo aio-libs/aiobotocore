@@ -104,6 +104,25 @@ async def test_streaming_body_readinto_with_empty_buffer():
     assert 0 == await stream.readinto(chunk)
 
 
+async def test_streaming_body_readinto_strided_byte_view():
+    # Strided byte views can't be cast to bytes, but accept direct assignment.
+    body = AsyncBytesIO(b"abc")
+    stream = response.StreamingBody(body, content_length=3)
+    chunk = bytearray(6)
+    assert 3 == await stream.readinto(memoryview(chunk)[::2])
+    assert chunk == bytearray(b"a\x00b\x00c\x00")
+
+
+async def test_streaming_body_readinto_typed_array():
+    from array import array
+
+    body = AsyncBytesIO(b"abc")
+    stream = response.StreamingBody(body, content_length=3)
+    buffer = array("I", [0, 0])
+    assert 3 == await stream.readinto(buffer)
+    assert buffer.tobytes()[:3] == b"abc"
+
+
 async def test_streaming_body_readinto_with_timeout():
     class TimeoutBody:
         def __init__(self, *args, **kwargs):

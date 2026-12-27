@@ -159,10 +159,22 @@ class AioStreamingBody(AioStreamingBodyBase):
         """Read bytes into a pre-allocated, writable bytes-like object b,
         and return the number of bytes read.
         """
+        view = memoryview(b)
+        # Resolve the write target before reading, so an unsupported buffer
+        # fails before any bytes are consumed from the stream. 1-D byte views
+        # (including strided ones) are written directly; anything else is cast
+        # to bytes. Zero-sized views can't be cast and have nothing to write.
+        if view.nbytes == 0 or (view.format == 'B' and view.ndim == 1):
+            target = view
+        else:
+            target = view.cast('B')
         try:
-            chunk = await self._raw_stream.content.read(len(b))
+            # Size the read in bytes: ``len(b)`` counts items, not bytes, for
+            # typed arrays, and fails for 0-dim memoryviews.
+            chunk = await self._raw_stream.content.read(view.nbytes)
             amount_read = len(chunk)
-            b[:amount_read] = chunk
+            if amount_read:
+                target[:amount_read] = chunk
         except asyncio.TimeoutError as e:
             raise AioReadTimeoutError(
                 endpoint_url=self._raw_stream.url, error=e
@@ -171,7 +183,9 @@ class AioStreamingBody(AioStreamingBodyBase):
             raise ResponseStreamingError(error=e)
 
         self._amount_read += amount_read
-        if amount_read == 0 and len(b) > 0:
+        if amount_read == 0 and view.nbytes > 0:
+            # If the server sends empty contents then we know we need to verify
+            # the content length.
             self._verify_content_length()
         return amount_read
 
@@ -259,17 +273,31 @@ class AioHttpxStreamingBody(AioStreamingBodyBase):
         return result
 
     async def readinto(self, b: bytearray):
-        if len(b) == 0:
+        view = memoryview(b)
+        buffer_size = view.nbytes
+        if buffer_size == 0:
+            # Nothing to read into (and a zero-sized view can't be cast).
             return 0
 
-        await self._fill_buffer(len(b))
-        chunk = self._buffer[: len(b)]
+        # Resolve the write target before consuming from the stream. 1-D byte
+        # views (including strided ones) are written directly; anything else
+        # is cast to bytes.
+        if view.format == 'B' and view.ndim == 1:
+            target = view
+        else:
+            target = view.cast('B')
+        # Size the read in bytes: ``len(b)`` counts items, not bytes, for
+        # typed arrays, and fails for 0-dim memoryviews.
+        await self._fill_buffer(buffer_size)
+        chunk = self._buffer[:buffer_size]
         amount_read = len(chunk)
-        b[:amount_read] = chunk
+        target[:amount_read] = chunk
         self._buffer = self._buffer[amount_read:]
 
         self._amount_read += amount_read
-        if amount_read == 0 and len(b) > 0:
+        if amount_read == 0 and buffer_size > 0:
+            # If the server sends empty contents then we know we need to verify
+            # the content length.
             self._verify_content_length()
         return amount_read
 
