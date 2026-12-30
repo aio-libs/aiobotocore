@@ -81,8 +81,9 @@ async def test_page_iterator_iterates_all_pages():
 
 async def test_page_iterator_search_and_build_full_result():
     pages = make_page_iterator(FakePaginatedOperation())
+    assert [item async for item in pages.search('Items[]')] == [0, 1, 2]
+    assert [item async for item in pages.search('Items[]')] == [0, 1, 2]
     assert await pages.build_full_result() == {'Items': [0, 1, 2]}
 
-    pages = make_page_iterator(FakePaginatedOperation())
-    results = [item async for item in pages.search('Items[]')]
-    assert results == [0, 1, 2]
+    [items_iter] = pages.result_key_iters()
+    assert [item async for item in items_iter] == [0, 1, 2]

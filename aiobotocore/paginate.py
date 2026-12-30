@@ -35,7 +35,7 @@ class AioPageIterator(PageIterator):
         return await self._method(**current_kwargs)
 
     async def _iterate_pages(self):
-        current_kwargs = self._op_kwargs
+        current_kwargs = self._op_kwargs.copy()
         previous_next_token = None
         next_token = {key: None for key in self._input_token}
         if self._starting_token is not None:
@@ -116,7 +116,7 @@ class AioPageIterator(PageIterator):
 
     async def search(self, expression):
         compiled = jmespath.compile(expression)
-        async for page in self:
+        async for page in self._iterate_pages():
             results = compiled.search(page)
             if isinstance(results, list):
                 for element in results:
@@ -125,7 +125,7 @@ class AioPageIterator(PageIterator):
                 yield results
 
     def _tee(self, n):
-        return aioitertools.tee(self, n)
+        return aioitertools.tee(self._iterate_pages(), n)
 
     def result_key_iters(self):
         teed_results = self._tee(len(self.result_keys))
@@ -136,7 +136,7 @@ class AioPageIterator(PageIterator):
 
     async def build_full_result(self):
         complete_result = {}
-        async for response in self:
+        async for response in self._iterate_pages():
             page = response
             # We want to try to catch operation object pagination
             # and format correctly for those. They come in the form
@@ -193,7 +193,7 @@ class AnyioPageIterator(AioPageIterator):
         # backend is in use.
         from ._tee import tee
 
-        return tee(self, n)
+        return tee(self._iterate_pages(), n)
 
 
 class AioPaginator(Paginator):
